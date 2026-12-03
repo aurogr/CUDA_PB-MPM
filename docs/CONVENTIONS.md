@@ -52,5 +52,6 @@ Rules that the 2D/3D refactor and every solver should follow. If a change needs 
 
 ## Branches
 
-- `main` is the working branch during the refactor. A PR to `origin/main` follows once the build and the 2D/3D core are stable.
+- Remotes: `origin` is the fork `ivalduan/xpb-mpm`, `upstream` is `aurogr/CUDA_PB-MPM`.
+- `main` is the working branch during the refactor. A PR from the fork to `upstream/main` follows once the build and the 2D/3D core are stable.
 - Legacy states are tagged: `legacy-2d` (2D PB-MPM), `legacy-3d` (3D PB-MPM, the starting point of the refactor), `legacy-explicit` (2D explicit MPM).
