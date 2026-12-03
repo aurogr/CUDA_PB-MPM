@@ -2,7 +2,7 @@ import sys
 import os
 from pathlib import Path
 from PySide6.QtWidgets import (
-    QApplication, QWidget, QVBoxLayout, QFormLayout, 
+    QApplication, QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, 
     QSlider, QCheckBox, QPushButton, QTextEdit, QGroupBox, QLabel, QRadioButton, QTabWidget
 )
 from PySide6.QtCore import QProcess, Qt
@@ -96,13 +96,25 @@ class PyQT_gui(QWidget):
         rb_layout.addWidget(self.mat1)
         rb_layout.addWidget(self.mat2)
 
-        # 2. Init sphere Checkbox
+        # 2. Dimension radio buttons
+        dim_container = QWidget()
+        dim_layout = QHBoxLayout(dim_container)
+        dim_layout.setContentsMargins(20, 0, 0, 0)
+        self.dim2 = QRadioButton("2D")
+        self.dim3 = QRadioButton("3D")
+        self.dim3.setChecked(True)
+        dim_layout.addWidget(self.dim2)
+        dim_layout.addWidget(self.dim3)
+
+        # 3. Init sphere Checkbox
         self.init_sphere = QCheckBox("Init with material sphere")
         self.init_sphere.setCheckState(Qt.CheckState.Checked)
 
-        # 3. Set layout
+        # 4. Set layout
         startup_layout.addRow(rb_label)
         startup_layout.addRow(rb_container)
+        startup_layout.addRow(QLabel("Dimension:"))
+        startup_layout.addRow(dim_container)
         startup_layout.addRow(self.init_sphere)
 
         self.startup_group_box.setLayout(startup_layout)
@@ -240,7 +252,8 @@ class PyQT_gui(QWidget):
         args = [
             str(self.sim_x), str(self.sim_y), 
             init_sphere_str, add_mid_sim_str, 
-            f"{dt_val:.6f}", is_paused_str, str(chosen_mat), f"{solver_it}"
+            f"{dt_val:.6f}", is_paused_str, str(chosen_mat), f"{solver_it}",
+            "2" if self.dim2.isChecked() else "3"
         ]
 
         self.startup_group_box.setEnabled(False)

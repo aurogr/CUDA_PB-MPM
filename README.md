@@ -8,10 +8,13 @@ The first phase of the project is understanding the logic behind MPM. For that, 
 ### Phase 2. 2D PB-MPM
 We have left the pure explicit MPM solution on a branch, and moved to a PB-MPM CUDA solver, again with a simple visualizer with OpenGL.
 
-### Phase 3. 3D PB-MPM (current phase)
+### Phase 3. 3D PB-MPM
 With Snow, Water and Elastic working for PB-MPM, we have left the 2D code on a branch and switched to a 3D solver.
 
-### Phase 4. Vulkan visualizer (expected)
+### Phase 4. One codebase for 2D and 3D (current phase)
+The solver is templated on the dimension and both 2D and 3D are built into the same binaries,
+with a Conan + CMake build. Next: scene files and headless runs, more solvers (explicit, implicit,
+XPB-MPM) and a Vulkan viewer with ImGui.
 
 ## Building
 
@@ -49,7 +52,22 @@ VS Code's CMake Tools picks up the same presets and sets up the MSVC environment
 
 Executables are written to `build/bin/<Config>/`:
 - `legacy_viewer.exe`: the OpenGL viewer, kept until the Vulkan viewer replaces it
-- `mpm_tests.exe`: unit tests
+- `mpm_tests.exe`: unit tests and the GPU regression test against the legacy solver
+
+### Running the viewer
+```
+legacy_viewer --dim 2 --material 2          # 2D elastic ball
+legacy_viewer --dim 3 --material 0 --emitter # 3D water ball plus a water jet
+```
+Options: `--dim 2|3`, `--material 0|1|2` (water, snow, elastic), `--emitter`, `--no-ball`, `--paused`.
+
+## Source layout
+- `src/core/`: simulation library (`mpm_core`). Math, particle and grid state, colliders and the
+  PB-MPM solver, templated on the dimension and compiled for both 2D and 3D. `simulation.h` is
+  the dimension-agnostic entry point.
+- `src/scenes/`: the hard-coded legacy scenes (`mpm_scenes`), until scene files arrive.
+- `src/apps/legacy_viewer/`: OpenGL viewer.
+- `tests/`: Catch2 tests. GPU tests are tagged `[gpu]`.
 
 ### Python launcher
 The PySide6 launcher starts `build/bin/Release/legacy_viewer.exe` and lets you change parameters while it runs:

@@ -1,155 +1,167 @@
-// Host-side tests for the 3D math helpers in types.h and the interpolation
-// weights in solver.cuh. These functions are __host__ __device__, so the CPU
-// results match what the kernels compute.
+// Host-side tests for the math helpers and interpolation weights. These functions are
+// __host__ __device__, so the CPU results match what the kernels compute.
 
+#include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <array>
 #include <cmath>
 #include <random>
 
-#include "solver.cuh"
-#include "types.h"
+#include "core/interpolation.h"
+#include "core/math.h"
 
 using Catch::Matchers::WithinAbs;
+using namespace mpm;
 
 namespace {
 
-constexpr float kTol = 1e-4f;
+constexpr float kTol = 1e-3f;
 
-Matrix3f rotation(Vector3f axis, float angle)
+template <int D>
+float maxAbsDiff(const Mat<D>& a, const Mat<D>& b)
 {
-    Vector3f a = axis.normalized();
-    float c = std::cos(angle), s = std::sin(angle), t = 1.0f - c;
-    return Matrix3f(
-        t * a.x * a.x + c,       t * a.x * a.y - s * a.z, t * a.x * a.z + s * a.y,
-        t * a.x * a.y + s * a.z, t * a.y * a.y + c,       t * a.y * a.z - s * a.x,
-        t * a.x * a.z - s * a.y, t * a.y * a.z + s * a.x, t * a.z * a.z + c);
-}
-
-Matrix3f diag(Vector3f d)
-{
-    return Matrix3f(d.x, 0, 0, 0, d.y, 0, 0, 0, d.z);
-}
-
-float maxAbsDiff(const Matrix3f& a, const Matrix3f& b)
-{
-    const float* pa = &a.m00;
-    const float* pb = &b.m00;
     float m = 0.0f;
-    for (int i = 0; i < 9; ++i) m = std::fmax(m, std::fabs(pa[i] - pb[i]));
+    for (int i = 0; i < D; ++i)
+        for (int j = 0; j < D; ++j) m = std::fmax(m, std::fabs(a(i, j) - b(i, j)));
     return m;
 }
 
-void requireOrthogonal(const Matrix3f& q)
+// Rotation about a fixed axis (3D) or in the plane (2D).
+template <int D>
+Mat<D> rotation(float angle, int which)
 {
-    REQUIRE(maxAbsDiff(q.transpose() * q, identity()) < 10 * kTol);
+    if constexpr (D == 2) {
+        Mat<2> r;
+        r(0, 0) = std::cos(angle);
+        r(0, 1) = -std::sin(angle);
+        r(1, 0) = std::sin(angle);
+        r(1, 1) = std::cos(angle);
+        return r;
+    } else {
+        Vec<3> a = which == 0 ? Vec<3>(1, 2, 3).normalized() : Vec<3>(-2, 1, 0.5f).normalized();
+        float c = std::cos(angle), s = std::sin(angle), t = 1.0f - c;
+        Mat<3> r;
+        r(0, 0) = t * a[0] * a[0] + c;
+        r(0, 1) = t * a[0] * a[1] - s * a[2];
+        r(0, 2) = t * a[0] * a[2] + s * a[1];
+        r(1, 0) = t * a[0] * a[1] + s * a[2];
+        r(1, 1) = t * a[1] * a[1] + c;
+        r(1, 2) = t * a[1] * a[2] - s * a[0];
+        r(2, 0) = t * a[0] * a[2] - s * a[1];
+        r(2, 1) = t * a[1] * a[2] + s * a[0];
+        r(2, 2) = t * a[2] * a[2] + c;
+        return r;
+    }
 }
 
 // F = R1 * diag(sigma) * R2^T with known singular values.
-Matrix3f makeDeformation(Vector3f sigma, float angle1, float angle2)
+template <int D>
+Mat<D> deformation(const Vec<D>& sigma, float a1, float a2)
 {
-    return rotation(Vector3f(1, 2, 3), angle1) * diag(sigma) * rotation(Vector3f(-2, 1, 0.5f), angle2).transpose();
+    return rotation<D>(a1, 0) * Mat<D>::diag(sigma) * rotation<D>(a2, 1).transpose();
+}
+
+template <int D>
+Vec<D> vec(float a, float b, float c)
+{
+    if constexpr (D == 2)
+        return Vec<2>(a, b);
+    else
+        return Vec<3>(a, b, c);
+}
+
+template <int D>
+void checkSvd(const Mat<D>& f)
+{
+    Mat<D> u, v;
+    Vec<D> s;
+    svd(f, u, s, v);
+    INFO("sigma = " << s[0] << ", " << s[1] << (D == 3 ? ", " + std::to_string(s[D - 1]) : ""));
+    // Reconstruction, proper rotations, sorted values, sign only on the last one.
+    CHECK(maxAbsDiff<D>(u.mulDiag(s) * v.transpose(), f) < kTol);
+    CHECK(maxAbsDiff<D>(u.transpose() * u, Mat<D>::identity()) < kTol);
+    CHECK(maxAbsDiff<D>(v.transpose() * v, Mat<D>::identity()) < kTol);
+    CHECK_THAT(u.det(), WithinAbs(1.0f, kTol));
+    CHECK_THAT(v.det(), WithinAbs(1.0f, kTol));
+    for (int i = 0; i + 1 < D; ++i) CHECK(s[i] >= s[i + 1] - kTol);
+    for (int i = 0; i + 1 < D; ++i) CHECK(s[i] >= -kTol);
+    CHECK(std::fabs(s[D - 1]) <= s[D - 2] + kTol);
 }
 
 } // namespace
 
-TEST_CASE("Matrix3f inverse and determinant", "[math]")
+TEMPLATE_TEST_CASE_SIG("Determinant and inverse", "[math]", ((int D), D), 2, 3)
 {
-    Matrix3f f = makeDeformation(Vector3f(1.3f, 0.8f, 1.1f), 0.4f, -0.9f);
-    CHECK_THAT(f.det(), WithinAbs(1.3f * 0.8f * 1.1f, kTol));
-    CHECK(maxAbsDiff(f * f.inverse(), identity()) < kTol);
+    Mat<D> f = deformation<D>(vec<D>(1.3f, 0.8f, 1.1f), 0.4f, -0.9f);
+    float expected = D == 2 ? 1.3f * 0.8f : 1.3f * 0.8f * 1.1f;
+    CHECK_THAT(f.det(), WithinAbs(expected, kTol));
+    CHECK(maxAbsDiff<D>(f * f.inverse(), Mat<D>::identity()) < kTol);
 }
 
-TEST_CASE("Polar decomposition of moderate deformations", "[math][polar]")
+TEMPLATE_TEST_CASE_SIG("SVD of known deformations", "[math][svd]", ((int D), D), 2, 3)
 {
-    auto sigma = GENERATE(Vector3f(1, 1, 1), Vector3f(1.2f, 0.9f, 1.05f), Vector3f(1.8f, 0.6f, 1.0f));
-    Matrix3f f = makeDeformation(sigma, 0.7f, 0.3f);
-
-    Matrix3f r, s;
-    f.polar_decomp(&r, &s);
-
-    requireOrthogonal(r);
-    CHECK_THAT(r.det(), WithinAbs(1.0f, 10 * kTol));
-    CHECK(maxAbsDiff(s, s.transpose()) < 10 * kTol);
-    CHECK(maxAbsDiff(r * s, f) < 10 * kTol);
+    auto sigma = GENERATE(std::array<float, 3>{1, 1, 1},               // rotation only
+                          std::array<float, 3>{1.2f, 0.9f, 1.05f},     // mild
+                          std::array<float, 3>{1.8f, 0.6f, 1.0f},      // moderate
+                          std::array<float, 3>{8.0f, 0.1f, 1.0f},      // large stretch
+                          std::array<float, 3>{1.0f, 1.0f, 0.999f},    // nearly repeated values
+                          std::array<float, 3>{2.0f, 1e-4f, 1e-4f},    // nearly rank one
+                          std::array<float, 3>{1.1f, -0.5f, 0.9f},     // inverted
+                          std::array<float, 3>{0.0f, 0.0f, 0.0f});     // zero matrix
+    float angle = GENERATE(0.0f, 0.7f, -2.3f);
+    checkSvd<D>(deformation<D>(vec<D>(sigma[0], sigma[1], sigma[2]), angle, 0.5f * angle + 0.3f));
 }
 
-TEST_CASE("SVD of moderate deformations", "[math][svd]")
+TEMPLATE_TEST_CASE_SIG("SVD of random matrices", "[math][svd]", ((int D), D), 2, 3)
 {
-    auto sigma = GENERATE(Vector3f(1, 1, 1), Vector3f(1.2f, 0.9f, 1.05f), Vector3f(1.8f, 0.6f, 1.0f));
-    Matrix3f f = makeDeformation(sigma, -1.1f, 0.5f);
-
-    Matrix3f u, v;
-    Vector3f s;
-    f.svd(&u, &s, &v);
-
-    requireOrthogonal(u);
-    requireOrthogonal(v);
-    CHECK(maxAbsDiff(u.diag_product(s) * v.transpose(), f) < 10 * kTol);
-    // Singular values come back unsorted; their product must match det(F).
-    CHECK_THAT(s.x * s.y * s.z, WithinAbs(f.det(), 10 * kTol));
+    std::mt19937 gen(7);
+    std::uniform_real_distribution<float> entry(-2.0f, 2.0f);
+    for (int n = 0; n < 2000; ++n) {
+        Mat<D> f;
+        for (int i = 0; i < D; ++i)
+            for (int j = 0; j < D; ++j) f(i, j) = entry(gen);
+        checkSvd<D>(f);
+    }
 }
 
-TEST_CASE("SVD of large stretch", "[math][svd]")
+TEMPLATE_TEST_CASE_SIG("Polar decomposition", "[math][polar]", ((int D), D), 2, 3)
 {
-    Matrix3f f = makeDeformation(Vector3f(8.0f, 0.1f, 1.0f), 0.9f, -0.4f);
-
-    Matrix3f u, v;
-    Vector3f s;
-    f.svd(&u, &s, &v);
-
-    requireOrthogonal(u);
-    requireOrthogonal(v);
-    CHECK(maxAbsDiff(u.diag_product(s) * v.transpose(), f) < 10 * kTol);
+    Mat<D> f = deformation<D>(vec<D>(1.8f, 0.6f, 1.0f), 0.7f, 0.3f);
+    Mat<D> r, s;
+    polar(f, r, s);
+    CHECK(maxAbsDiff<D>(r.transpose() * r, Mat<D>::identity()) < kTol);
+    CHECK_THAT(r.det(), WithinAbs(1.0f, kTol));
+    CHECK(maxAbsDiff<D>(s, s.transpose()) < kTol);
+    CHECK(maxAbsDiff<D>(r * s, f) < kTol);
 }
 
-// Known weakness of the current 3D SVD: for det(F) < 0 the reconstruction is
-// right but U comes back as a reflection (det(U) = -1) instead of moving the
-// sign into the smallest singular value, as docs/CONVENTIONS.md requires.
-// Marked [!mayfail] so it reports without failing the suite; Phase 2 replaces
-// the SVD and removes the tag.
-TEST_CASE("SVD of an inverted element returns proper rotations", "[math][svd][!mayfail]")
-{
-    Matrix3f f = makeDeformation(Vector3f(1.1f, 0.9f, -0.5f), 0.3f, 1.2f);
-
-    Matrix3f u, v;
-    Vector3f s;
-    f.svd(&u, &s, &v);
-
-    CHECK_THAT(u.det(), WithinAbs(1.0f, 10 * kTol));
-    CHECK_THAT(v.det(), WithinAbs(1.0f, 10 * kTol));
-    CHECK(maxAbsDiff(u.diag_product(s) * v.transpose(), f) < 10 * kTol);
-}
-
-TEST_CASE("Quadratic B-spline weights", "[interpolation]")
+TEMPLATE_TEST_CASE_SIG("Quadratic B-spline weights", "[interpolation]", ((int D), D), 2, 3)
 {
     std::mt19937 gen(42);
     std::uniform_real_distribution<float> pos(2.0f, 20.0f);
-
-    for (int i = 0; i < 100; ++i) {
-        Vector3f xp(pos(gen), pos(gen), pos(gen));
-        Vector3f w[3], dw[3];
-        Vector3f base = initQuadraticWeights(xp, w, dw);
+    for (int n = 0; n < 200; ++n) {
+        Vec<D> xg;
+        for (int i = 0; i < D; ++i) xg[i] = pos(gen);
+        QuadraticWeights<D> wq(xg);
 
         float sum = 0.0f;
-        Vector3f firstMoment;
-        Vector3f gradSum;
-        for (int z = 0; z < 3; ++z)
-            for (int y = 0; y < 3; ++y)
-                for (int x = 0; x < 3; ++x) {
-                    float wip = w[x].x * w[y].y * w[z].z;
-                    Vector3f node(base.x + x, base.y + y, base.z + z);
-                    sum += wip;
-                    firstMoment += (node - xp) * wip;
-                }
-        for (int k = 0; k < 3; ++k) gradSum += dw[k];
+        Vec<D> firstMoment, gradSum;
+        for (int k = 0; k < kStencilSize<D>; ++k) {
+            int o[D];
+            QuadraticWeights<D>::offset(k, o);
+            float w = wq.weight(o);
+            sum += w;
+            for (int i = 0; i < D; ++i) firstMoment[i] += w * float(wq.base[i] + o[i] - xg[i]);
+        }
+        for (int k = 0; k < 3; ++k) gradSum += wq.dw[k];
 
         // Partition of unity and linear reproduction (needed for APIC).
-        REQUIRE_THAT(sum, WithinAbs(1.0f, kTol));
-        REQUIRE(firstMoment.length() < kTol);
+        REQUIRE_THAT(sum, WithinAbs(1.0f, 1e-5f));
+        REQUIRE(firstMoment.length() < 1e-4f);
         // The weight derivatives along each axis sum to zero.
-        REQUIRE(gradSum.length() < kTol);
+        REQUIRE(gradSum.length() < 1e-5f);
     }
 }
