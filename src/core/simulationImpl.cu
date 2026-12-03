@@ -1,6 +1,8 @@
 // 2D and 3D implementations of mpm::Simulation and the factory that picks one.
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdio>
 #include <vector>
 
@@ -24,6 +26,48 @@ Float3 toFloat3(const Vec<D>& v)
 {
     Float3 r{};
     for (int i = 0; i < D; ++i) r[i] = v[i];
+    return r;
+}
+
+// R = Rz * Ry * Rx from Euler angles (radians); 2D uses the z angle only.
+template <int D>
+Mat<D> rotationFromEuler(const Float3& e)
+{
+    Mat<D> r;
+    if constexpr (D == 2) {
+        float c = std::cos(e[2]), s = std::sin(e[2]);
+        r(0, 0) = c;
+        r(0, 1) = -s;
+        r(1, 0) = s;
+        r(1, 1) = c;
+    } else {
+        float cx = std::cos(e[0]), sx = std::sin(e[0]);
+        float cy = std::cos(e[1]), sy = std::sin(e[1]);
+        float cz = std::cos(e[2]), sz = std::sin(e[2]);
+        Mat<3> rx = Mat<3>::identity(), ry = Mat<3>::identity(), rz = Mat<3>::identity();
+        rx(1, 1) = cx;
+        rx(1, 2) = -sx;
+        rx(2, 1) = sx;
+        rx(2, 2) = cx;
+        ry(0, 0) = cy;
+        ry(0, 2) = sy;
+        ry(2, 0) = -sy;
+        ry(2, 2) = cy;
+        rz(0, 0) = cz;
+        rz(0, 1) = -sz;
+        rz(1, 0) = sz;
+        rz(1, 1) = cz;
+        r = rz * ry * rx;
+    }
+    return r;
+}
+
+template <int D>
+std::array<float, 9> toArray9(const Mat<D>& m)
+{
+    std::array<float, 9> r{};
+    for (int i = 0; i < D; ++i)
+        for (int j = 0; j < D; ++j) r[i * 3 + j] = m(i, j);
     return r;
 }
 
@@ -53,7 +97,8 @@ public:
         c.shape = desc.shape == ColliderDesc::Shape::Sphere ? 0 : 1;
         c.center = toVec<D>(desc.center);
         c.half = desc.shape == ColliderDesc::Shape::Sphere ? Vec<D>::splat(desc.radius) : toVec<D>(desc.halfExtents);
-        c.rotation = desc.rotation;
+        c.rotation = rotationFromEuler<D>(desc.rotation);
+        c.rotated = desc.rotation[0] != 0.0f || desc.rotation[1] != 0.0f || desc.rotation[2] != 0.0f;
         c.friction = desc.friction;
         colliders_.push_back(desc);
         hostColliders_.push_back(c);
@@ -100,8 +145,32 @@ public:
 
     int particleCount() const override { return particles_.count; }
 
-    void downloadPositions(std::vector<Float3>& out) const override { download(particles_.x, out); }
-    void downloadVelocities(std::vector<Float3>& out) const override { download(particles_.v, out); }
+    void download(ParticleSnapshot& out, SnapshotFields fields) const override
+    {
+        const size_t n = particles_.count;
+        downloadVec(particles_.x, out.x);
+        downloadVec(particles_.v, out.v);
+        out.mass.resize(n);
+        particles_.mass.download(out.mass.data(), n);
+        out.material.resize(n);
+        particles_.material.download(out.material.data(), n);
+        if (fields == SnapshotFields::Kinematics) {
+            out.F.clear();
+            out.J.clear();
+            return;
+        }
+        std::vector<Mat<D>> f(n);
+        particles_.F.download(f.data(), n);
+        out.F.resize(n);
+        for (size_t i = 0; i < n; ++i) out.F[i] = toArray9(f[i]);
+        out.J.resize(n);
+        particles_.J.download(out.J.data(), n);
+    }
+
+    void synchronize() const override { CUDA_CHECK(cudaDeviceSynchronize()); }
+
+    PhaseTimings timings() const override { return solver_.profiler.totals; }
+    void resetTimings() override { solver_.profiler.totals = PhaseTimings{}; }
 
     int writeRenderPoints(float* deviceXyzw, uint32_t* deviceRgba, const MaterialPalette& palette) const override
     {
@@ -121,7 +190,7 @@ protected:
     }
 
 private:
-    void download(const DeviceBuffer<Vec<D>>& buffer, std::vector<Float3>& out) const
+    void downloadVec(const DeviceBuffer<Vec<D>>& buffer, std::vector<Float3>& out) const
     {
         std::vector<Vec<D>> tmp(particles_.count);
         buffer.download(tmp.data(), tmp.size());

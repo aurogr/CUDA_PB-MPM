@@ -51,6 +51,11 @@ struct SimParams {
     // Grid nodes with less mass are treated as empty (kg). <= 0 selects 1e-5 of the mass of
     // a full cell of water.
     float gridMassThreshold = 0.0f;
+    // Accumulate particle-to-grid transfers in fixed point so results do not depend on the
+    // order of atomic additions: bitwise reproducible runs at a small cost.
+    bool deterministic = false;
+    // Time each solver phase with CUDA events (adds a synchronisation per step).
+    bool profile = false;
 };
 
 } // namespace mpm

@@ -1,0 +1,36 @@
+name = "elastic_drop_2d"
+description = "An elastic disk thrown sideways onto the floor of a 2 m x 1 m box."
+
+[simulation]
+dim = 2
+cells = [128, 64]
+dx = 0.015625            # 1 / 64 m
+dt = 0.001
+deterministic = true
+
+[solver]
+type = "pbmpm"
+iterations = 6
+
+[output]
+end_time = 2.0
+metrics_interval = 0.005
+
+[[materials]]
+name = "rubber"
+model = "elastic"
+density = 1000
+relaxation = 1.0
+elasticity_ratio = 0.9
+
+[walls]
+thickness = 0.03125      # 2 cells
+friction = 0.3
+
+[[bodies]]
+shape = "ball"
+material = "rubber"
+center = [0.5, 0.6]
+radius = 0.15
+velocity = [1.5, 0.0]
+seed = 1

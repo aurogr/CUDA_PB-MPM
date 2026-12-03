@@ -11,8 +11,9 @@ template <int D>
 struct Collider {
     int shape; // 0 = sphere, 1 = box (ColliderDesc::Shape)
     Vec<D> center;
-    Vec<D> half; // box half extents; spheres store the radius in half[0]
-    float rotation;
+    Vec<D> half;     // box half extents; spheres store the radius in half[0]
+    Mat<D> rotation; // box orientation: local-to-world rotation
+    int rotated;     // 0 when rotation is the identity
     float friction;
 };
 
@@ -21,24 +22,6 @@ struct ColliderSet {
     const Collider<D>* items = nullptr;
     int count = 0;
 };
-
-namespace detail {
-
-// Box rotations act in the x-y plane in 2D and about the y axis (x-z plane) in 3D.
-template <int D>
-MPM_HD Vec<D> rotatePlane(Vec<D> v, float angle)
-{
-    constexpr int a = 0;
-    constexpr int b = D == 2 ? 1 : 2;
-    float c = cosf(angle), s = sinf(angle);
-    float va = c * v[a] - s * v[b];
-    float vb = s * v[a] + c * v[b];
-    v[a] = va;
-    v[b] = vb;
-    return v;
-}
-
-} // namespace detail
 
 // Signed distance phi (negative inside) and outward unit normal n at pos.
 // eps is the length below which a direction is considered degenerate.
@@ -59,7 +42,7 @@ MPM_HD void colliderDistance(const Collider<D>& obj, const Vec<D>& pos, float ep
     }
 
     Vec<D> local = pos - obj.center;
-    if (obj.rotation != 0.0f) local = detail::rotatePlane(local, -obj.rotation);
+    if (obj.rotated) local = obj.rotation.transpose() * local;
 
     Vec<D> q, sign;
     float outsideSq = 0.0f;
@@ -84,7 +67,7 @@ MPM_HD void colliderDistance(const Collider<D>& obj, const Vec<D>& pos, float ep
     } else {
         n[maxAxis] = sign[maxAxis];
     }
-    if (obj.rotation != 0.0f) n = detail::rotatePlane(n, obj.rotation);
+    if (obj.rotated) n = obj.rotation * n;
 }
 
 } // namespace mpm

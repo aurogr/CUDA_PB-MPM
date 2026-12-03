@@ -17,3 +17,6 @@ __pycache__/
 
 # Simulation output
 runs/
+
+# Analysis output
+figures/

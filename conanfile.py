@@ -21,6 +21,9 @@ class XpbMpmConan(ConanFile):
     # installs found by CMake, not Conan packages.
 
     def requirements(self):
+        self.requires("tomlplusplus/3.4.0")
+        self.requires("cli11/2.7.2")
+        self.requires("nlohmann_json/3.12.0")
         if self.options.with_viewer:
             self.requires("glfw/3.4")
             self.requires("glew/2.2.0")

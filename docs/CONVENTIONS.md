@@ -15,6 +15,11 @@ Rules that the 2D/3D refactor and every solver should follow. If a change needs 
 - 2D runs in the x–y plane.
 - The dimension `D` (2 or 3) is a template parameter of the core types (`Vec<D>`, `Mat<D>`, `Grid<D>`, `Particles<D>`). Both are compiled into the same binary; the scene chooses at runtime.
 
+## Rotations
+
+- Orientations are Euler angles applied as R = Rz * Ry * Rx (x first). 2D uses the z angle only.
+- Scene files give angles in degrees; the C++ API uses radians.
+
 ## Grid
 
 - The grid covers `[0, n_cells * dx]` on each axis, with `n_cells + 1` nodes per axis. Node `i` sits at `i * dx`.
@@ -41,8 +46,9 @@ Rules that the 2D/3D refactor and every solver should follow. If a change needs 
 ## Reproducibility
 
 - All random sampling uses an explicit seed from the scene (`std::mt19937` or equivalent). No `rand()`, no function-local `static` state.
-- Float `atomicAdd` in P2G makes results vary slightly between runs. Comparisons that need identical results use the deterministic mode once it exists (Phase 3); otherwise report run-to-run variance.
+- Float `atomicAdd` in P2G makes results vary slightly between runs. Comparisons that need identical results use deterministic mode (`simulation.deterministic`), which accumulates P2G in fixed point; otherwise report run-to-run variance.
 - Each headless run writes a manifest: git commit, scene file with overrides applied, GPU name, CUDA version, seed.
+- Scene inputs (bodies, emitters) carry their own seeds, so a scene file fully determines the initial state.
 
 ## Code
 

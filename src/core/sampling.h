@@ -12,4 +12,8 @@ namespace mpm {
 std::vector<Float3> sampleBall(int dim, const Float3& center, float radius, float spacing, float jitterFraction,
                                uint32_t seed);
 
+// Same lattice and jitter, inside an axis-aligned box given by its centre and half extents.
+std::vector<Float3> sampleBox(int dim, const Float3& center, const Float3& halfExtents, float spacing,
+                              float jitterFraction, uint32_t seed);
+
 } // namespace mpm

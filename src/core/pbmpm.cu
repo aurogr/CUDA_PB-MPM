@@ -90,8 +90,23 @@ __global__ void solveConstraintsKernel(ParticleView<D> p, Mat<D>* dgrad, Materia
     dgrad[i] = d;
 }
 
-template <int D>
-__global__ void p2gKernel(ParticleView<D> p, const Vec<D>* delta, const Mat<D>* dgrad, GridView<D> g)
+// Fixed-point grid accumulators (deterministic mode): mass at [0, n), momentum component a
+// at [(1 + a) n, (2 + a) n). Integer addition is associative, so the sums do not depend on
+// the order in which threads add their contributions.
+struct FixedGrid {
+    long long* data;
+    float massScale;
+    float momentumScale;
+};
+
+__device__ inline void atomicAddFixed(long long* target, float value, float scale)
+{
+    long long v = llrintf(value * scale);
+    atomicAdd(reinterpret_cast<unsigned long long*>(target), static_cast<unsigned long long>(v));
+}
+
+template <int D, bool Fixed>
+__global__ void p2gKernel(ParticleView<D> p, const Vec<D>* delta, const Mat<D>* dgrad, GridView<D> g, FixedGrid fg)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= p.count) return;
@@ -116,23 +131,38 @@ __global__ void p2gKernel(ParticleView<D> p, const Vec<D>* delta, const Mat<D>* 
         const float wm = wq.weight(o) * m;
         // APIC-style transfer of the displacement field.
         const Vec<D> contribution = (d + dg * offset) * wm;
-        atomicAdd(&g.mass[idx], wm);
-        for (int a = 0; a < D; ++a) atomicAdd(&g.momentum[idx].c[a], contribution[a]);
+        if constexpr (Fixed) {
+            atomicAddFixed(&fg.data[idx], wm, fg.massScale);
+            for (int a = 0; a < D; ++a)
+                atomicAddFixed(&fg.data[(1 + a) * g.nodeCount + idx], contribution[a], fg.momentumScale);
+        } else {
+            atomicAdd(&g.mass[idx], wm);
+            for (int a = 0; a < D; ++a) atomicAdd(&g.momentum[idx].c[a], contribution[a]);
+        }
     }
 }
 
-template <int D>
-__global__ void updateGridKernel(GridView<D> g, ColliderSet<D> colliders, float massThreshold)
+template <int D, bool Fixed>
+__global__ void updateGridKernel(GridView<D> g, ColliderSet<D> colliders, float massThreshold, FixedGrid fg)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= g.nodeCount) return;
 
-    const float m = g.mass[i];
+    float m;
+    Vec<D> momentum;
+    if constexpr (Fixed) {
+        m = static_cast<float>(static_cast<double>(fg.data[i]) / fg.massScale);
+        for (int a = 0; a < D; ++a)
+            momentum[a] = static_cast<float>(static_cast<double>(fg.data[(1 + a) * g.nodeCount + i]) / fg.momentumScale);
+    } else {
+        m = g.mass[i];
+        momentum = g.momentum[i];
+    }
     if (m < massThreshold) {
         g.momentum[i] = Vec<D>();
         return;
     }
-    Vec<D> di = g.momentum[i] / m;
+    Vec<D> di = momentum / m;
 
     int c[D];
     g.coords(i, c);
@@ -202,15 +232,74 @@ __global__ void integrateKernel(ParticleView<D> p, const Vec<D>* delta, const Ma
 
 } // namespace
 
+// --- Profiler ---
+
+PhaseProfiler::~PhaseProfiler()
+{
+    for (cudaEvent_t e : events_) cudaEventDestroy(e);
+}
+
+cudaEvent_t PhaseProfiler::event(size_t i)
+{
+    while (events_.size() <= i) {
+        cudaEvent_t e;
+        CUDA_CHECK(cudaEventCreate(&e));
+        events_.push_back(e);
+    }
+    return events_[i];
+}
+
+void PhaseProfiler::begin(bool enabled)
+{
+    enabled_ = enabled;
+    phases_.clear();
+    if (enabled_) CUDA_CHECK(cudaEventRecord(event(0)));
+}
+
+void PhaseProfiler::mark(Phase phase)
+{
+    if (!enabled_) return;
+    phases_.push_back(phase);
+    CUDA_CHECK(cudaEventRecord(event(phases_.size())));
+}
+
+void PhaseProfiler::end()
+{
+    if (!enabled_) return;
+    CUDA_CHECK(cudaEventSynchronize(event(phases_.size())));
+    double sums[Count] = {};
+    for (size_t i = 0; i < phases_.size(); ++i) {
+        float ms = 0.0f;
+        CUDA_CHECK(cudaEventElapsedTime(&ms, event(i), event(i + 1)));
+        sums[phases_[i]] += ms;
+    }
+    totals.constraints += sums[Constraints];
+    totals.p2g += sums[P2G];
+    totals.grid += sums[Grid];
+    totals.g2p += sums[G2P];
+    totals.integrate += sums[Integrate];
+    ++totals.steps;
+}
+
+// --- Solver ---
+
 template <int D>
 void PbmpmSolver<D>::initialize(const SimParams& params)
 {
     grid_.allocate(params.cells, params.dx);
     delta_.allocate(params.maxParticles);
     dgrad_.allocate(params.maxParticles);
-    gridMassThreshold_ = params.gridMassThreshold > 0.0f
-                             ? params.gridMassThreshold
-                             : 1e-5f * 1000.0f * (D == 2 ? params.dx * params.dx : params.dx * params.dx * params.dx);
+    const float cellVolume = D == 2 ? params.dx * params.dx : params.dx * params.dx * params.dx;
+    const float cellMass = 1000.0f * cellVolume; // a cell full of water
+    gridMassThreshold_ = params.gridMassThreshold > 0.0f ? params.gridMassThreshold : 1e-5f * cellMass;
+    if (params.deterministic) {
+        fixed_.allocate(static_cast<size_t>(1 + D) * grid_.nodeCount);
+        // 2^40 units per water-filled cell: far finer than float resolution, and ~8e6 cell
+        // masses (times dx for momentum) of headroom before int64 overflow.
+        const float units = 1099511627776.0f;
+        massScale_ = units / cellMass;
+        momentumScale_ = units / (cellMass * params.dx);
+    }
 }
 
 template <int D>
@@ -223,20 +312,36 @@ void PbmpmSolver<D>::step(Particles<D>& particles, const MaterialTable& material
     GridView<D> g = GridView<D>::of(grid_);
     const int pBlocks = blocksFor(p.count);
     const int gBlocks = blocksFor(g.nodeCount);
+    const bool fixed = fixed_.size() > 0;
+    const FixedGrid fg{fixed_.data(), massScale_, momentumScale_};
 
+    profiler.begin(params.profile);
     beginStepKernel<D><<<pBlocks, kBlock>>>(p, delta_.data(), dgrad_.data(), params.dt);
     CUDA_CHECK_LAUNCH();
+    profiler.mark(PhaseProfiler::Integrate);
 
     for (int it = 0; it < params.solverIterations; ++it) {
         solveConstraintsKernel<D><<<pBlocks, kBlock>>>(p, dgrad_.data(), materials);
         CUDA_CHECK_LAUNCH();
-        grid_.clear();
-        p2gKernel<D><<<pBlocks, kBlock>>>(p, delta_.data(), dgrad_.data(), g);
+        profiler.mark(PhaseProfiler::Constraints);
+        if (fixed) {
+            fixed_.zero();
+            p2gKernel<D, true><<<pBlocks, kBlock>>>(p, delta_.data(), dgrad_.data(), g, fg);
+        } else {
+            grid_.clear();
+            p2gKernel<D, false><<<pBlocks, kBlock>>>(p, delta_.data(), dgrad_.data(), g, fg);
+        }
         CUDA_CHECK_LAUNCH();
-        updateGridKernel<D><<<gBlocks, kBlock>>>(g, colliders, gridMassThreshold_);
+        profiler.mark(PhaseProfiler::P2G);
+        if (fixed)
+            updateGridKernel<D, true><<<gBlocks, kBlock>>>(g, colliders, gridMassThreshold_, fg);
+        else
+            updateGridKernel<D, false><<<gBlocks, kBlock>>>(g, colliders, gridMassThreshold_, fg);
         CUDA_CHECK_LAUNCH();
+        profiler.mark(PhaseProfiler::Grid);
         g2pKernel<D><<<pBlocks, kBlock>>>(p, delta_.data(), dgrad_.data(), g);
         CUDA_CHECK_LAUNCH();
+        profiler.mark(PhaseProfiler::G2P);
     }
 
     Vec<D> gravityStep, hi;
@@ -250,6 +355,8 @@ void PbmpmSolver<D>::step(Particles<D>& particles, const MaterialTable& material
     integrateKernel<D><<<pBlocks, kBlock>>>(p, delta_.data(), dgrad_.data(), materials, colliders, gravityStep,
                                             params.dt, lo, hi, params.dx);
     CUDA_CHECK_LAUNCH();
+    profiler.mark(PhaseProfiler::Integrate);
+    profiler.end();
 }
 
 template class PbmpmSolver<2>;

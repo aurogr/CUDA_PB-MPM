@@ -24,8 +24,8 @@ struct ColliderDesc {
     Float3 center{};
     Float3 halfExtents{}; // box half sizes; spheres use radius
     float radius = 0.0f;
-    // Box rotation in radians: about z in 2D, about y in 3D.
-    float rotation = 0.0f;
+    // Box orientation as Euler angles in radians, R = Rz * Ry * Rx. 2D uses only z.
+    Float3 rotation{};
     float friction = 0.2f;
     // Domain walls; viewers may skip drawing them.
     bool isBoundary = false;
@@ -54,6 +54,30 @@ struct EmitterDesc {
 
 // RGBA colours (0xAABBGGRR, i.e. bytes R,G,B,A in memory) per material, for render export.
 using MaterialPalette = std::array<uint32_t, kMaxMaterials>;
+
+// Host copy of the particle state. Matrices are row-major 3x3; in 2D only the upper-left
+// 2x2 block is used and the rest is zero.
+struct ParticleSnapshot {
+    std::vector<Float3> x;
+    std::vector<Float3> v;
+    std::vector<std::array<float, 9>> F;
+    std::vector<float> J;
+    std::vector<float> mass;
+    std::vector<int32_t> material;
+};
+
+enum class SnapshotFields { Kinematics, All };
+
+// GPU time per solver phase (ms), summed over the steps since the last reset.
+struct PhaseTimings {
+    double constraints = 0.0;
+    double p2g = 0.0;
+    double grid = 0.0;
+    double g2p = 0.0;
+    double integrate = 0.0;
+    int64_t steps = 0;
+    double total() const { return constraints + p2g + grid + g2p + integrate; }
+};
 
 class Simulation {
 public:
@@ -91,9 +115,15 @@ public:
     double time() const { return time_; }
     int64_t stepCount() const { return steps_; }
 
-    // Copies particle state to the host (3 floats per particle).
-    virtual void downloadPositions(std::vector<Float3>& out) const = 0;
-    virtual void downloadVelocities(std::vector<Float3>& out) const = 0;
+    // Copies particle state to the host. Kinematics fills x, v, mass and material only.
+    virtual void download(ParticleSnapshot& out, SnapshotFields fields = SnapshotFields::All) const = 0;
+
+    // Blocks until all queued GPU work has finished (for wall-clock timing).
+    virtual void synchronize() const = 0;
+
+    // Per-phase GPU timings, collected when SimParams::profile is set.
+    virtual PhaseTimings timings() const = 0;
+    virtual void resetTimings() = 0;
 
     // Writes one xyz1 float4 position and one RGBA colour per particle into device
     // buffers (e.g. mapped graphics buffers). Returns the particle count written.

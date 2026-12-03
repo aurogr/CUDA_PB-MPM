@@ -1,0 +1,58 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <fstream>
+#include <string>
+#include <vector>
+
+#include "core/simulation.h"
+
+namespace mpm::io {
+
+// Whole-system quantities at one instant, in SI units. Vectors have 3 components; in 2D the
+// z components of linear quantities are zero and angular momentum is along z.
+struct Metrics {
+    double time = 0.0;
+    int64_t step = 0;
+    int particles = 0;
+    double kineticEnergy = 0.0;
+    // -sum(m g . x): gravitational potential energy relative to the origin.
+    double potentialEnergy = 0.0;
+    std::array<double, 3> momentum{};
+    // sum(m x cross v) about the origin (translational part only; the affine APIC term is
+    // not included).
+    std::array<double, 3> angularMomentum{};
+    std::array<double, 3> centerOfMass{};
+    std::array<double, 3> boundsMin{};
+    std::array<double, 3> boundsMax{};
+    // Volume ratio J: det(F) for solids, the tracked J for water.
+    double jMin = 0.0;
+    double jMean = 0.0;
+    double jMax = 0.0;
+};
+
+// Per-particle volume ratio J (see Metrics).
+std::vector<float> volumeRatios(const ParticleSnapshot& snapshot, int dim, const std::vector<MaterialModel>& models);
+
+Metrics computeMetrics(const ParticleSnapshot& snapshot, const SimParams& params,
+                       const std::vector<MaterialModel>& models, double time, int64_t step);
+
+// Timing for the interval since the previous metrics row.
+struct IntervalTiming {
+    int64_t steps = 0;
+    double wallMs = 0.0; // host wall time spent stepping
+    PhaseTimings gpu;    // summed GPU phase times (zero unless profiling)
+};
+
+// Writes one CSV row per call to metrics.csv.
+class MetricsWriter {
+public:
+    explicit MetricsWriter(const std::string& path);
+    void write(const Metrics& m, const IntervalTiming& timing);
+
+private:
+    std::ofstream out_;
+};
+
+} // namespace mpm::io

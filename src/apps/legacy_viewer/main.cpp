@@ -1,8 +1,9 @@
-// Legacy OpenGL viewer: runs the hard-coded legacy scene in 2D or 3D and accepts
-// parameter changes from the PySide6 launcher (gui/launcher.py) over stdin.
+// Legacy OpenGL viewer: runs a scene file in real time and accepts parameter changes from
+// the PySide6 launcher (gui/launcher.py) over stdin.
 //
 // Usage:
-//   legacy_viewer [--dim 2|3] [--material 0|1|2] [--emitter] [--no-ball] [--paused]
+//   legacy_viewer [scene.toml] [--set key=value]... [--paused]
+//   legacy_viewer --dim 2|3 ...          (scenes/legacy_<dim>d.toml)
 //   legacy_viewer winX winY initBall emitter dt paused material iterations [dim]   (launcher)
 
 #include <GL/glew.h>
@@ -17,9 +18,14 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "render.h"
-#include "scenes/legacyScenes.h"
+#include "scene/scene.h"
+
+#ifndef MPM_SCENES_DIR
+#define MPM_SCENES_DIR "scenes"
+#endif
 
 namespace {
 
@@ -61,6 +67,16 @@ struct ViewerState {
     bool paused = false;
 };
 
+// The launcher identifies materials by model (0 water, 1 snow, 2 elastic).
+const char* launcherMaterialName(int id) { return id == 0 ? "water" : id == 1 ? "snow" : "elastic"; }
+
+int firstMaterialWithModel(const mpm::Simulation& sim, int model)
+{
+    for (int i = 0; i < sim.materialCount(); ++i)
+        if (static_cast<int>(sim.material(i).model) == model) return i;
+    return -1;
+}
+
 void applyCommand(const std::string& line, mpm::Simulation& sim, ViewerState& state)
 {
     std::istringstream ss(line);
@@ -76,21 +92,26 @@ void applyCommand(const std::string& line, mpm::Simulation& sim, ViewerState& st
         int v;
         if (ss >> v && sim.emitterCount() > 0) sim.emitter(0).enabled = v != 0;
     } else if (command == "MATERIAL_TYPE") {
-        int m;
-        if (ss >> m && m >= 0 && m < sim.materialCount() && sim.emitterCount() > 0) sim.emitter(0).material = m;
+        int model;
+        if (ss >> model && sim.emitterCount() > 0) {
+            int m = firstMaterialWithModel(sim, model);
+            if (m >= 0) sim.emitter(0).material = m;
+        }
     } else if (command == "SET_MAT_SETTINGS") {
-        int m;
+        int model;
         mpm::MaterialParams in;
-        if (ss >> m >> in.relaxation >> in.viscosity >> in.critCompression >> in.critStretch >> in.hardening >>
+        if (ss >> model >> in.relaxation >> in.viscosity >> in.critCompression >> in.critStretch >> in.hardening >>
             in.elasticityRatio) {
-            if (m < 0 || m >= sim.materialCount()) return;
-            mpm::MaterialParams& mat = sim.material(m);
-            mat.relaxation = in.relaxation;
-            mat.viscosity = in.viscosity;
-            mat.critCompression = in.critCompression;
-            mat.critStretch = in.critStretch;
-            mat.hardening = in.hardening;
-            mat.elasticityRatio = in.elasticityRatio;
+            for (int i = 0; i < sim.materialCount(); ++i) {
+                mpm::MaterialParams& mat = sim.material(i);
+                if (static_cast<int>(mat.model) != model) continue;
+                mat.relaxation = in.relaxation;
+                mat.viscosity = in.viscosity;
+                mat.critCompression = in.critCompression;
+                mat.critStretch = in.critStretch;
+                mat.hardening = in.hardening;
+                mat.elasticityRatio = in.elasticityRatio;
+            }
         }
     } else if (command == "SOLVER_IT") {
         int it;
@@ -102,40 +123,57 @@ void applyCommand(const std::string& line, mpm::Simulation& sim, ViewerState& st
 
 int main(int argc, char* argv[])
 {
-    mpm::scenes::LegacySceneOptions options;
     ViewerState state;
     int winX = 100, winY = 100;
-    float dt = 1e-3f;
-    int iterations = 0; // 0: scene default
-    bool fromLauncher = argc >= 9 && std::strncmp(argv[1], "--", 2) != 0;
+    int dim = 3;
+    std::string scenePath;
+    std::vector<std::string> overrides;
+    const bool fromLauncher = argc >= 9 && std::strncmp(argv[1], "--", 2) != 0;
 
     if (fromLauncher) {
+        // Positional arguments from gui/launcher.py, mapped onto the legacy scenes.
         winX = std::atoi(argv[1]);
         winY = std::atoi(argv[2]);
-        options.initialBall = std::atoi(argv[3]) == 1;
-        options.emitter = std::atoi(argv[4]) == 1;
-        dt = static_cast<float>(std::atof(argv[5]));
+        const bool ball = std::atoi(argv[3]) == 1;
+        const bool emitter = std::atoi(argv[4]) == 1;
+        const double dt = std::atof(argv[5]);
         state.paused = std::atoi(argv[6]) == 1;
-        options.material = std::atoi(argv[7]);
-        iterations = std::atoi(argv[8]);
-        if (argc > 9) options.dim = std::atoi(argv[9]);
+        const std::string material = launcherMaterialName(std::atoi(argv[7]));
+        const int iterations = std::atoi(argv[8]);
+        if (argc > 9) dim = std::atoi(argv[9]);
+        overrides = {"bodies.0.enabled=" + std::string(ball ? "true" : "false"),
+                     "emitters.0.enabled=" + std::string(emitter ? "true" : "false"),
+                     "bodies.0.material=" + material,
+                     "emitters.0.material=" + material};
+        if (dt > 0.0) overrides.push_back("simulation.dt=" + std::to_string(dt));
+        if (iterations > 0) overrides.push_back("solver.iterations=" + std::to_string(iterations));
     } else {
         for (int i = 1; i < argc; ++i) {
             std::string a = argv[i];
-            if (a == "--dim" && i + 1 < argc) options.dim = std::atoi(argv[++i]);
-            else if (a == "--material" && i + 1 < argc) options.material = std::atoi(argv[++i]);
-            else if (a == "--emitter") options.emitter = true;
-            else if (a == "--no-ball") options.initialBall = false;
+            if (a == "--dim" && i + 1 < argc) dim = std::atoi(argv[++i]);
+            else if ((a == "--set" || a == "-s") && i + 1 < argc) overrides.push_back(argv[++i]);
             else if (a == "--paused") state.paused = true;
+            else if (!a.empty() && a[0] != '-' && scenePath.empty()) scenePath = a;
             else {
                 std::cerr << "unknown argument: " << a << "\n";
                 return 1;
             }
         }
     }
-    if (options.dim != 2 && options.dim != 3) {
-        std::cerr << "dimension must be 2 or 3\n";
-        return 1;
+    if (scenePath.empty()) {
+        if (dim != 2 && dim != 3) {
+            std::cerr << "dimension must be 2 or 3\n";
+            return 1;
+        }
+        scenePath = std::string(MPM_SCENES_DIR) + "/legacy_" + std::to_string(dim) + "d.toml";
+    }
+
+    mpm::scene::SceneDesc scene;
+    try {
+        scene = mpm::scene::loadScene(scenePath, overrides);
+    } catch (const std::exception& e) {
+        std::cerr << "error: " << e.what() << "\n";
+        return 2;
     }
 
     if (!glfwInit()) {
@@ -143,7 +181,8 @@ int main(int argc, char* argv[])
         return -1;
     }
     const int width = 1080, height = 540;
-    GLFWwindow* window = glfwCreateWindow(width, height, "C++/CUDA PB-MPM SIMULATION", nullptr, nullptr);
+    const std::string title = "PB-MPM: " + scene.name;
+    GLFWwindow* window = glfwCreateWindow(width, height, title.c_str(), nullptr, nullptr);
     if (!window) {
         glfwTerminate();
         return -1;
@@ -153,9 +192,7 @@ int main(int argc, char* argv[])
 
     int exitCode = 0;
     {
-        auto sim = mpm::scenes::makeLegacyScene(options);
-        sim->setDt(dt > 0.0f ? dt : 1e-3f);
-        if (iterations > 0) sim->setSolverIterations(iterations);
+        auto sim = mpm::scene::buildSimulation(scene);
 
         GLRenderer renderer;
         renderer.initialize(*sim);
@@ -172,7 +209,7 @@ int main(int argc, char* argv[])
         if (fromLauncher) startStdinReader(commands);
 
         // Real-time pacing: run as many fixed steps as fit in the elapsed wall time.
-        const int maxStepsPerFrame = options.dim == 2 ? 100 : 20;
+        const int maxStepsPerFrame = sim->dimension() == 2 ? 100 : 20;
         double accumulator = 0.0;
         float statsTimer = 0.0f;
         auto previous = std::chrono::steady_clock::now();

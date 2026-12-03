@@ -166,7 +166,7 @@ void GLRenderer::drawColliders(const mpm::Simulation& sim)
             if (c.shape == Shape::Box) {
                 glPushMatrix();
                 glTranslatef(c.center[0], c.center[1], 0.0f);
-                glRotatef(c.rotation * 180.0f / kPi, 0, 0, 1);
+                glRotatef(c.rotation[2] * 180.0f / kPi, 0, 0, 1);
                 glBegin(GL_QUADS);
                 glVertex2f(-c.halfExtents[0], -c.halfExtents[1]);
                 glVertex2f(c.halfExtents[0], -c.halfExtents[1]);
@@ -191,7 +191,10 @@ void GLRenderer::drawColliders(const mpm::Simulation& sim)
         glPushMatrix();
         glTranslatef(c.center[0], c.center[1], c.center[2]);
         if (c.shape == Shape::Box) {
-            glRotatef(c.rotation * 180.0f / kPi, 0, 1, 0);
+            // R = Rz * Ry * Rx
+            glRotatef(c.rotation[2] * 180.0f / kPi, 0, 0, 1);
+            glRotatef(c.rotation[1] * 180.0f / kPi, 0, 1, 0);
+            glRotatef(c.rotation[0] * 180.0f / kPi, 1, 0, 0);
             const float lo[3] = {-c.halfExtents[0], -c.halfExtents[1], -c.halfExtents[2]};
             wireBox(lo, c.halfExtents.data());
         } else {

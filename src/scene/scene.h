@@ -1,0 +1,96 @@
+#pragma once
+
+// Scene files: a TOML description of a simulation (domain, solver, materials, colliders,
+// bodies, emitters, outputs). See scenes/README.md for the format.
+
+#include <filesystem>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "core/simulation.h"
+
+namespace mpm::scene {
+
+class SceneError : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+
+struct MaterialSpec {
+    std::string name;
+    MaterialParams params;
+};
+
+struct BodySpec {
+    enum class Shape { Ball, Box };
+    Shape shape = Shape::Ball;
+    std::string material;
+    Float3 center{};
+    float radius = 0.0f;  // ball
+    Float3 halfExtents{}; // box
+    Float3 velocity{};
+    float particlesPerCell = 2.0f; // along each axis
+    float jitter = 0.35f;          // fraction of the particle spacing
+    uint32_t seed = 1;
+    bool enabled = true;
+};
+
+struct EmitterSpec {
+    std::string material;
+    Float3 origin{};
+    Float3 direction{1.0f, 0.0f, 0.0f};
+    float speed = 1.0f;
+    float radius = 0.1f;
+    float particlesPerCell = 2.0f;
+    float jitter = 0.1f;
+    uint32_t seed = 1;
+    bool enabled = true;
+};
+
+// Boxes lining the domain boundary, `thickness` thick.
+struct WallsSpec {
+    bool enabled = false;
+    float thickness = 0.0f;
+    float friction = 0.2f;
+};
+
+struct OutputSpec {
+    double endTime = 1.0;              // s
+    double metricsInterval = 1.0 / 60; // s; 0 writes metrics every step
+    double snapshotInterval = 0.0;     // s; 0 disables particle snapshots
+};
+
+struct SceneDesc {
+    std::string name;
+    std::string description;
+    SimParams sim;
+    std::string solver = "pbmpm";
+    std::vector<MaterialSpec> materials;
+    WallsSpec walls;
+    std::vector<ColliderDesc> colliders;
+    std::vector<BodySpec> bodies;
+    std::vector<EmitterSpec> emitters;
+    OutputSpec output;
+
+    // The scene as TOML after overrides were applied.
+    std::string resolvedToml;
+
+    // Index of the named material; throws SceneError if there is none.
+    int materialIndex(const std::string& materialName) const;
+};
+
+// Parses a scene. Each override has the form "path.to.key=value", where the value is a
+// TOML value (bare words are taken as strings). Path segments index arrays of tables by
+// position ("bodies.0.radius") or by their name key ("materials.water.density").
+SceneDesc parseScene(std::string_view toml, const std::vector<std::string>& overrides = {},
+                     std::string_view sourceName = "scene");
+
+SceneDesc loadScene(const std::filesystem::path& path, const std::vector<std::string>& overrides = {});
+
+// Creates the simulation and adds the scene's materials, colliders, bodies and emitters.
+std::unique_ptr<Simulation> buildSimulation(const SceneDesc& scene);
+
+} // namespace mpm::scene

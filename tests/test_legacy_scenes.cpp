@@ -1,5 +1,5 @@
-// Regression test for the 2D/3D refactor: runs the legacy scenes through the new core
-// and compares centre of mass, bounding box and mean speed with values recorded from the
+// Regression test for the 2D/3D refactor: runs scenes/legacy_{2,3}d.toml through the new
+// core and compares centre of mass, bounding box and mean speed with values recorded from the
 // legacy code (tags legacy-2d and legacy-3d). The legacy apps ran headless with a fixed
 // dt of 1 ms, the default material settings and no emitter; values are in SI units with
 // dx = 1 / cellsY. Requires a CUDA device.
@@ -11,7 +11,7 @@
 #include <cmath>
 #include <vector>
 
-#include "scenes/legacyScenes.h"
+#include "scene/scene.h"
 
 namespace {
 
@@ -53,9 +53,10 @@ struct Stats {
 
 Stats measure(const mpm::Simulation& sim)
 {
-    std::vector<mpm::Float3> x, v;
-    sim.downloadPositions(x);
-    sim.downloadVelocities(v);
+    mpm::ParticleSnapshot snap;
+    sim.download(snap, mpm::SnapshotFields::Kinematics);
+    const std::vector<mpm::Float3>& x = snap.x;
+    const std::vector<mpm::Float3>& v = snap.v;
     Stats s;
     s.count = static_cast<int>(x.size());
     double com[3] = {}, speed = 0.0;
@@ -90,10 +91,9 @@ TEST_CASE("Legacy scenes match the legacy solver", "[gpu][regression]")
     const float bboxTol = water ? 0.02f : 0.001f;
     const float speedTol = water ? 0.05f : 0.01f;
 
-    mpm::scenes::LegacySceneOptions options;
-    options.dim = dim;
-    options.material = material;
-    auto sim = mpm::scenes::makeLegacyScene(options);
+    const std::string path = std::string(MPM_SCENES_DIR) + "/legacy_" + std::to_string(dim) + "d.toml";
+    auto scene = mpm::scene::loadScene(path, {"bodies.0.material=" + std::string(materialName(material))});
+    auto sim = mpm::scene::buildSimulation(scene);
 
     for (const Reference& ref : kReferences) {
         if (ref.dim != dim || ref.material != material) continue;

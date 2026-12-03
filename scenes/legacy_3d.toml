@@ -1,0 +1,61 @@
+# The scene the legacy 3D app (tag legacy-3d) hard-coded, in SI units.
+# The legacy code scaled gravity by the grid height, i.e. a 1 m tall domain: dx = 1 / 25.
+name = "legacy_3d"
+description = "Legacy 3D PB-MPM scene: a ball of material in a closed box."
+
+[simulation]
+dim = 3
+cells = [50, 25, 25]
+dx = 0.04
+dt = 0.001
+gravity = [0.0, -9.81, 0.0]
+max_particles = 300000
+
+[solver]
+type = "pbmpm"
+iterations = 6
+
+[output]
+end_time = 2.0
+metrics_interval = 0.01
+
+[[materials]]
+name = "water"
+model = "water"
+relaxation = 1.5
+
+[[materials]]
+name = "snow"
+model = "snow"
+relaxation = 1.5
+max_relaxation = 2.0
+
+[[materials]]
+name = "elastic"
+model = "elastic"
+relaxation = 1.5
+
+[walls]
+thickness = 0.08
+friction = 0.2
+
+[[bodies]]
+shape = "ball"
+material = "water"
+center = [1.0, 0.5, 0.5]
+radius = 0.4
+particles_per_cell = 2
+jitter = 0.35
+seed = 1337
+
+# Jet entering from the left wall; enable with --set emitters.0.enabled=true
+[[emitters]]
+material = "water"
+origin = [0.06, 0.84, 0.5]
+direction = [1.0, 0.0, 0.0]
+speed = 4.0
+radius = 0.08
+particles_per_cell = 2
+jitter = 0.1
+seed = 4242
+enabled = false

@@ -13,8 +13,9 @@ With Snow, Water and Elastic working for PB-MPM, we have left the 2D code on a b
 
 ### Phase 4. One codebase for 2D and 3D (current phase)
 The solver is templated on the dimension and both 2D and 3D are built into the same binaries,
-with a Conan + CMake build. Next: scene files and headless runs, more solvers (explicit, implicit,
-XPB-MPM) and a Vulkan viewer with ImGui.
+with a Conan + CMake build. Scenes are TOML files that run headless (with metrics for
+comparisons) or in the viewer. Next: more solvers (explicit, implicit, XPB-MPM) and a Vulkan
+viewer with ImGui.
 
 ## Building
 
@@ -51,22 +52,46 @@ ctest --preset conan-release
 VS Code's CMake Tools picks up the same presets and sets up the MSVC environment itself.
 
 Executables are written to `build/bin/<Config>/`:
+- `mpm_run.exe`: runs a scene headless and records metrics
 - `legacy_viewer.exe`: the OpenGL viewer, kept until the Vulkan viewer replaces it
 - `mpm_tests.exe`: unit tests and the GPU regression test against the legacy solver
 
-### Running the viewer
+## Running scenes
+Scenes are TOML files in [scenes/](scenes/); [scenes/README.md](scenes/README.md) documents the format.
+
+Headless, for measurements:
 ```
-legacy_viewer --dim 2 --material 2          # 2D elastic ball
-legacy_viewer --dim 3 --material 0 --emitter # 3D water ball plus a water jet
+mpm_run scenes/elastic_drop_3d.toml -o runs/drop --set solver.iterations=12
+mpm_run scenes/legacy_2d.toml --end-time 1 --snapshot-interval 0.02 --deterministic
 ```
-Options: `--dim 2|3`, `--material 0|1|2` (water, snow, elastic), `--emitter`, `--no-ball`, `--paused`.
+Each run directory holds `manifest.json` (scene, overrides, git revision, GPU, CUDA versions,
+timings), `scene.toml` (the scene with overrides applied, so `mpm_run runs/drop/scene.toml`
+repeats the run), `metrics.csv` (energies, momenta, bounds, volume ratio J and GPU time per
+solver phase over time) and, with a snapshot interval, `snapshots/*.ply`.
+
+`--deterministic` (or `simulation.deterministic = true`) makes runs bitwise reproducible at
+roughly 10% extra cost; without it, float atomics make repeated runs differ slightly.
+
+Comparing runs in figures (PNG + PDF, plus a CSV of the plotted timings):
+```
+uv run tools/plot_runs.py runs/it3 runs/it6 runs/it12 --label "3 it" --label "6 it" --label "12 it" -o figures/iterations
+```
+
+Interactively:
+```
+legacy_viewer scenes/elastic_ramp_3d.toml
+legacy_viewer --dim 2 --set bodies.0.material=elastic --set emitters.0.enabled=true
+```
 
 ## Source layout
 - `src/core/`: simulation library (`mpm_core`). Math, particle and grid state, colliders and the
   PB-MPM solver, templated on the dimension and compiled for both 2D and 3D. `simulation.h` is
   the dimension-agnostic entry point.
-- `src/scenes/`: the hard-coded legacy scenes (`mpm_scenes`), until scene files arrive.
+- `src/scene/`: scene files to simulations (`mpm_scene`).
+- `src/io/`: run outputs: metrics, PLY snapshots, build information (`mpm_io`).
+- `src/apps/mpm_run/`: headless runner.
 - `src/apps/legacy_viewer/`: OpenGL viewer.
+- `scenes/`: scene files. `tools/`: analysis scripts.
 - `tests/`: Catch2 tests. GPU tests are tagged `[gpu]`.
 
 ### Python launcher
