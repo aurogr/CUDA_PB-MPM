@@ -1,0 +1,14 @@
+# Project profile for Windows / MSVC. Builds on the auto-detected default
+# profile and pins the settings the project relies on.
+#   conan install . -pr:a conan/profiles/msvc -s build_type=Release --build=missing
+include(default)
+
+[settings]
+compiler.cppstd=20
+compiler.runtime=dynamic
+
+[conf]
+tools.cmake.cmaketoolchain:generator=Ninja Multi-Config
+# Some ConanCenter recipes still declare cmake_minimum_required < 3.5,
+# which CMake 4 rejects.
+tools.cmake.cmaketoolchain:extra_variables={"CMAKE_POLICY_VERSION_MINIMUM": "3.5"}

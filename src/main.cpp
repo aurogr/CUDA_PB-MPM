@@ -43,13 +43,13 @@ void listenToPythonCommands() {
             else if (command == "PAUSE") {
                 int pauseState;
                 if (ss >> pauseState) {
-                    simEngine.setPause(pauseState);
+                    simEngine.setPause(pauseState != 0);
                 }
             }
             else if (command == "MID_SIM") {
                 int add_mid_sim;
                 if (ss >> add_mid_sim) {
-                    simEngine.setAddMidSim(add_mid_sim);
+                    simEngine.setAddMidSim(add_mid_sim != 0);
                 }
             }
             else if (command == "SET_MAT_SETTINGS") {

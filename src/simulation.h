@@ -41,10 +41,10 @@ public:
 #pragma endregion
 
 #pragma region Setters
-    void setPause(float newValue) { isPaused = newValue; }
+    void setPause(bool newValue) { isPaused = newValue; }
     void setPhysicsDt(float newValue) { physicsDt = newValue; }
-    void setInitSphere(float newValue) { initSphere = newValue; }
-    void setAddMidSim(float newValue) { addMidSim = newValue; }
+    void setInitSphere(bool newValue) { initSphere = newValue; }
+    void setAddMidSim(bool newValue) { addMidSim = newValue; }
     void setMaterialType(int newValue) { materialType = newValue; }
     void setSolverIterations(int newValue) { solverIterations = newValue; }
 #pragma endregion

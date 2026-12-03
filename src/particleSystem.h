@@ -1,8 +1,14 @@
 #pragma once
 #include <cuda_runtime.h>
-#include "constants.h"
-#include "types.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <iostream>
 #include <vector>
+
+#include "constants.h"
+#include "cudaCheck.h"
+#include "types.h"
 
 enum class MaterialType {
     WATER,
@@ -56,21 +62,21 @@ public:
 
     void allocate() {
 
-        cudaMalloc(&d_Mp, MAX_PARTICLES * sizeof(float));
-        cudaMalloc(&d_Xp, MAX_PARTICLES * sizeof(Vector3f));
-        cudaMalloc(&d_Xp_delta, MAX_PARTICLES * sizeof(Vector3f));
-        cudaMalloc(&d_Dp, MAX_PARTICLES * sizeof(Matrix3f));
+        CUDA_CHECK(cudaMalloc(&d_Mp, MAX_PARTICLES * sizeof(float)));
+        CUDA_CHECK(cudaMalloc(&d_Xp, MAX_PARTICLES * sizeof(Vector3f)));
+        CUDA_CHECK(cudaMalloc(&d_Xp_delta, MAX_PARTICLES * sizeof(Vector3f)));
+        CUDA_CHECK(cudaMalloc(&d_Dp, MAX_PARTICLES * sizeof(Matrix3f)));
 
         switch (type) {
         case MaterialType::WATER:
-            cudaMalloc(&d_Jp, MAX_PARTICLES * sizeof(float));
+            CUDA_CHECK(cudaMalloc(&d_Jp, MAX_PARTICLES * sizeof(float)));
             break;
         case MaterialType::SNOW:
-            cudaMalloc(&d_Fp, MAX_PARTICLES * sizeof(Matrix3f));
-            cudaMalloc(&d_Fe, MAX_PARTICLES * sizeof(Matrix3f));
+            CUDA_CHECK(cudaMalloc(&d_Fp, MAX_PARTICLES * sizeof(Matrix3f)));
+            CUDA_CHECK(cudaMalloc(&d_Fe, MAX_PARTICLES * sizeof(Matrix3f)));
             break;
         case MaterialType::ELASTIC:
-            cudaMalloc(&d_Fe, MAX_PARTICLES * sizeof(Matrix3f));
+            CUDA_CHECK(cudaMalloc(&d_Fe, MAX_PARTICLES * sizeof(Matrix3f)));
             break;
         }
     }
@@ -85,26 +91,26 @@ public:
             std::vector<float> h_Mp(num_particles, COMPUTED_MP0);
             std::vector<Matrix3f> h_Dp(num_particles, Matrix3f());
 
-            cudaMemcpy(d_Mp, h_Mp.data(), num_particles * sizeof(float), cudaMemcpyHostToDevice);
-            cudaMemcpy(d_Xp, h_Xp.data(), num_particles * sizeof(Vector3f), cudaMemcpyHostToDevice);
-            cudaMemcpy(d_Xp_delta, h_Xp_delta.data(), num_particles * sizeof(Vector3f), cudaMemcpyHostToDevice);
-            cudaMemcpy(d_Dp, h_Dp.data(), num_particles * sizeof(Matrix3f), cudaMemcpyHostToDevice);
+            CUDA_CHECK(cudaMemcpy(d_Mp, h_Mp.data(), num_particles * sizeof(float), cudaMemcpyHostToDevice));
+            CUDA_CHECK(cudaMemcpy(d_Xp, h_Xp.data(), num_particles * sizeof(Vector3f), cudaMemcpyHostToDevice));
+            CUDA_CHECK(cudaMemcpy(d_Xp_delta, h_Xp_delta.data(), num_particles * sizeof(Vector3f), cudaMemcpyHostToDevice));
+            CUDA_CHECK(cudaMemcpy(d_Dp, h_Dp.data(), num_particles * sizeof(Matrix3f), cudaMemcpyHostToDevice));
 
             switch (type) {
                 case MaterialType::WATER: {
                     std::vector<float> h_Jp(num_particles, 1.0f);
-                    cudaMemcpy(d_Jp, h_Jp.data(), num_particles * sizeof(float), cudaMemcpyHostToDevice);
+                    CUDA_CHECK(cudaMemcpy(d_Jp, h_Jp.data(), num_particles * sizeof(float), cudaMemcpyHostToDevice));
                     break;
                 }
                 case MaterialType::SNOW: {
                     std::vector<Matrix3f> h_F(num_particles, identity());
-                    cudaMemcpy(d_Fp, h_F.data(), num_particles * sizeof(Matrix3f), cudaMemcpyHostToDevice);
-                    cudaMemcpy(d_Fe, h_F.data(), num_particles * sizeof(Matrix3f), cudaMemcpyHostToDevice);
+                    CUDA_CHECK(cudaMemcpy(d_Fp, h_F.data(), num_particles * sizeof(Matrix3f), cudaMemcpyHostToDevice));
+                    CUDA_CHECK(cudaMemcpy(d_Fe, h_F.data(), num_particles * sizeof(Matrix3f), cudaMemcpyHostToDevice));
                     break;
                 }
                 case MaterialType::ELASTIC: {
                     std::vector<Matrix3f> h_Fe(num_particles, identity());
-                    cudaMemcpy(d_Fe, h_Fe.data(), num_particles * sizeof(Matrix3f), cudaMemcpyHostToDevice);
+                    CUDA_CHECK(cudaMemcpy(d_Fe, h_Fe.data(), num_particles * sizeof(Matrix3f), cudaMemcpyHostToDevice));
                     break;
                 }
             }
@@ -128,10 +134,10 @@ public:
         std::vector<Matrix3f> h_Dp(add_count, Matrix3f());
 
         // Upload the new batch to memory, at the end of the last used position, on the reserved space
-        cudaMemcpy(d_Mp + offset, h_Mp.data(), add_count * sizeof(float), cudaMemcpyHostToDevice);
-        cudaMemcpy(d_Xp + offset, new_pos.data(), add_count * sizeof(Vector3f), cudaMemcpyHostToDevice);
-        cudaMemcpy(d_Xp_delta + offset, new_displacement.data(), add_count * sizeof(Vector3f), cudaMemcpyHostToDevice);
-        cudaMemcpy(d_Dp + offset, h_Dp.data(), add_count * sizeof(Matrix3f), cudaMemcpyHostToDevice);
+        CUDA_CHECK(cudaMemcpy(d_Mp + offset, h_Mp.data(), add_count * sizeof(float), cudaMemcpyHostToDevice));
+        CUDA_CHECK(cudaMemcpy(d_Xp + offset, new_pos.data(), add_count * sizeof(Vector3f), cudaMemcpyHostToDevice));
+        CUDA_CHECK(cudaMemcpy(d_Xp_delta + offset, new_displacement.data(), add_count * sizeof(Vector3f), cudaMemcpyHostToDevice));
+        CUDA_CHECK(cudaMemcpy(d_Dp + offset, h_Dp.data(), add_count * sizeof(Matrix3f), cudaMemcpyHostToDevice));
 
         // Update count
         num_particles += add_count;
@@ -139,26 +145,26 @@ public:
         switch (type) {
         case MaterialType::WATER: {
             std::vector<float> h_Jp(add_count, 1.0f);
-            cudaMemcpy(d_Jp + offset, h_Jp.data(), add_count * sizeof(float), cudaMemcpyHostToDevice);
+            CUDA_CHECK(cudaMemcpy(d_Jp + offset, h_Jp.data(), add_count * sizeof(float), cudaMemcpyHostToDevice));
             break;
         }
         case MaterialType::SNOW: {
             std::vector<Matrix3f> h_F(add_count, identity());
-            cudaMemcpy(d_Fp + offset, h_F.data(), add_count * sizeof(Matrix3f), cudaMemcpyHostToDevice);
-            cudaMemcpy(d_Fe + offset, h_F.data(), add_count * sizeof(Matrix3f), cudaMemcpyHostToDevice);
+            CUDA_CHECK(cudaMemcpy(d_Fp + offset, h_F.data(), add_count * sizeof(Matrix3f), cudaMemcpyHostToDevice));
+            CUDA_CHECK(cudaMemcpy(d_Fe + offset, h_F.data(), add_count * sizeof(Matrix3f), cudaMemcpyHostToDevice));
             break;
         }
         case MaterialType::ELASTIC: {
             std::vector<Matrix3f> h_Fe(add_count, identity());
-            cudaMemcpy(d_Fe + offset, h_Fe.data(), add_count * sizeof(Matrix3f), cudaMemcpyHostToDevice);
+            CUDA_CHECK(cudaMemcpy(d_Fe + offset, h_Fe.data(), add_count * sizeof(Matrix3f), cudaMemcpyHostToDevice));
             break;
         }
         }
     }
 
     void free() {
-        cudaFree(d_Xp); cudaFree(d_Xp_delta); cudaFree(d_Mp);
-        cudaFree(d_Dp); cudaFree(d_Jp); cudaFree(d_Fp); cudaFree(d_Fe);
+        cudaFreeAndReset(d_Xp); cudaFreeAndReset(d_Xp_delta); cudaFreeAndReset(d_Mp);
+        cudaFreeAndReset(d_Dp); cudaFreeAndReset(d_Jp); cudaFreeAndReset(d_Fp); cudaFreeAndReset(d_Fe);
     }
 };
 

@@ -1,1 +1,19 @@
-build
+# Build output (Conan + CMake)
+build/
+out/
+CMakeUserPresets.json
+
+# IDEs
+.vs/
+.vscode/*
+!.vscode/extensions.json
+*.user
+.idea/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Simulation output
+runs/

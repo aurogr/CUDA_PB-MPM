@@ -1,8 +1,8 @@
 #pragma once
 #include <cuda_runtime.h>
-#include <GLFW/glfw3.h>
 
 #include "constants.h"
+#include "cudaCheck.h"
 #include "types.h"
 
 class Grid {
@@ -23,19 +23,19 @@ public:
         grid_z = z;
         num_nodes = (grid_x + 1) * (grid_y + 1) * (grid_z + 1);
 
-        cudaMalloc(&d_Mi, num_nodes * sizeof(float));
-        cudaMalloc(&d_Di, num_nodes * sizeof(Vector3f));
+        CUDA_CHECK(cudaMalloc(&d_Mi, num_nodes * sizeof(float)));
+        CUDA_CHECK(cudaMalloc(&d_Di, num_nodes * sizeof(Vector3f)));
 
         clear();
     }
 
     void clear() {
-        cudaMemset(d_Mi, 0, num_nodes * sizeof(float));
-        cudaMemset(d_Di, 0, num_nodes * sizeof(Vector3f));
+        CUDA_CHECK(cudaMemset(d_Mi, 0, num_nodes * sizeof(float)));
+        CUDA_CHECK(cudaMemset(d_Di, 0, num_nodes * sizeof(Vector3f)));
     }
 
     void free() {
-        cudaFree(d_Mi);
-        cudaFree(d_Di);
+        cudaFreeAndReset(d_Mi);
+        cudaFreeAndReset(d_Di);
     }
 };

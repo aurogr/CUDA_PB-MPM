@@ -65,7 +65,7 @@ void GLRenderer::initializeGL() {
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 
     // Register VBO with CUDA Interop
-    cudaGraphicsGLRegisterBuffer(&particleCudaResource, particleVBO, cudaGraphicsMapFlagsWriteDiscard);
+    CUDA_CHECK(cudaGraphicsGLRegisterBuffer(&particleCudaResource, particleVBO, cudaGraphicsMapFlagsWriteDiscard));
 }
 
 void GLRenderer::resizeViewport(int w, int h) {
@@ -127,14 +127,14 @@ void GLRenderer::renderParticles(const Vector3f* d_particles, int count) {
     if (count == 0 || !d_particles) return;
 
     // Map CUDA resource to VBO pointer
-    cudaGraphicsMapResources(1, &particleCudaResource, 0);
+    CUDA_CHECK(cudaGraphicsMapResources(1, &particleCudaResource, 0));
     Vector3f* d_vbo_ptr;
     size_t num_bytes;
-    cudaGraphicsResourceGetMappedPointer((void**)&d_vbo_ptr, &num_bytes, particleCudaResource);
+    CUDA_CHECK(cudaGraphicsResourceGetMappedPointer((void**)&d_vbo_ptr, &num_bytes, particleCudaResource));
 
     // Copy 3D particle positions from CUDA to GL VBO
-    cudaMemcpy(d_vbo_ptr, d_particles, count * sizeof(Vector3f), cudaMemcpyDeviceToDevice);
-    cudaGraphicsUnmapResources(1, &particleCudaResource, 0);
+    CUDA_CHECK(cudaMemcpy(d_vbo_ptr, d_particles, count * sizeof(Vector3f), cudaMemcpyDeviceToDevice));
+    CUDA_CHECK(cudaGraphicsUnmapResources(1, &particleCudaResource, 0));
 
     glBindBuffer(GL_ARRAY_BUFFER, particleVBO);
     glEnableClientState(GL_VERTEX_ARRAY);
@@ -254,7 +254,7 @@ void GLRenderer::renderColliders(const CollisionManager& collisionManager) {
 
 void GLRenderer::freeGL() {
     if (particleCudaResource) {
-        cudaGraphicsUnregisterResource(particleCudaResource);
+        CUDA_CHECK(cudaGraphicsUnregisterResource(particleCudaResource));
         particleCudaResource = nullptr;
     }
     if (particleVBO) {

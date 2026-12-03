@@ -222,7 +222,7 @@ class PyQT_gui(QWidget):
     # Launch C++ .exe with starting arguments
     def start_engine(self):
         project_root = Path(__file__).resolve().parent.parent
-        exe_path = project_root / "build" / "Release" / "CUDA_PB_MPM.exe"
+        exe_path = project_root / "build" / "bin" / "Release" / "legacy_viewer.exe"
 
         if not exe_path.exists():
             self.console.append(f"[ERROR] Binary not found at: {exe_path}")

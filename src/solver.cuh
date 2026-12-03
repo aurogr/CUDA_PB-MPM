@@ -27,7 +27,7 @@ void updateGrid(Grid& grid, CollisionManagerDeviceData collisionData);
 void g2p(ParticleSystem& ps, const Grid& grid);
 
 /// <summary>
-/// Update each particle’s deformation gradient based on local velocity gradients and advect particle positions using updated velocities.
+/// Update each particle's deformation gradient based on local velocity gradients and advect particle positions using updated velocities.
 /// </summary>
 void integrateParticle(ParticleSystem& ps, const Grid& grid, float dt, float gravity, CollisionManagerDeviceData collisionData);
 
@@ -38,7 +38,7 @@ void integrateParticle(ParticleSystem& ps, const Grid& grid, float dt, float gra
 /// <param name="w">Returns the 3 stencil weights per dimension</param>
 /// <param name="dw">Returns the 3 stencil weight derivatives per dimension</param>
 /// <returns>Starting node index for the 3x3x3 stencil</returns>
-__device__ inline Vector3f initQuadraticWeights(Vector3f Xp, Vector3f w[3], Vector3f dw[3])
+__host__ __device__ inline Vector3f initQuadraticWeights(Vector3f Xp, Vector3f w[3], Vector3f dw[3])
 {
     // Quadratic stencil base node starts at floor(Xp - 0.5f) in 3D
     Vector3f base_node(

@@ -2,6 +2,7 @@
 #include <device_launch_parameters.h>
 #include <iostream>
 #include "solver.cuh"
+#include "cudaCheck.h"
 #include "boundary.h"
 #include "types.h"
 
@@ -484,6 +485,7 @@ void solveConstraints(const ParticleSystem& ps)
     int gridSize = (ps.num_particles + blockSize - 1) / blockSize;
     solveConstraints_kernel <<<gridSize, blockSize >>>
         (ps.type, ps.settings, ps.d_Jp, ps.d_Fp, ps.d_Fe, ps.d_Dp, ps.num_particles);
+    CUDA_CHECK_LAUNCH();
 }
 
 void p2g(const ParticleSystem& ps, Grid& grid)
@@ -494,6 +496,7 @@ void p2g(const ParticleSystem& ps, Grid& grid)
     p2g_kernel <<<gridSize, blockSize >>> 
         (ps.d_Xp, ps.d_Xp_delta, ps.d_Mp, ps.d_Dp, ps.num_particles,
         grid.d_Mi, grid.d_Di, grid.grid_x, grid.grid_y);
+    CUDA_CHECK_LAUNCH();
 }
 
 void updateGrid(Grid& grid, CollisionManagerDeviceData collisionData)
@@ -507,6 +510,7 @@ void updateGrid(Grid& grid, CollisionManagerDeviceData collisionData)
 
     updateGrid_kernel << <gridSize, blockSize >> >
         (grid.d_Mi, grid.d_Di, grid.grid_x, grid.grid_y, grid.grid_z, collisionData);
+    CUDA_CHECK_LAUNCH();
 }
 
 void g2p(ParticleSystem& ps, const Grid& grid)
@@ -517,6 +521,7 @@ void g2p(ParticleSystem& ps, const Grid& grid)
     g2p_kernel <<<gridSize, blockSize >>> 
         (ps.d_Xp, ps.d_Xp_delta, ps.d_Dp, ps.num_particles,
         grid.d_Di, grid.grid_x, grid.grid_y);
+    CUDA_CHECK_LAUNCH();
 }
 
 void integrateParticle(ParticleSystem& ps, const Grid& grid, float dt, float gravity, CollisionManagerDeviceData collisionData)
@@ -529,6 +534,7 @@ void integrateParticle(ParticleSystem& ps, const Grid& grid, float dt, float gra
         (ps.d_Xp, ps.d_Xp_delta, ps.d_Dp,
          ps.type, ps.settings, ps.d_Jp, ps.d_Fp, ps.d_Fe, ps.num_particles,
         grid.grid_x, grid.grid_y, grid.grid_z, dt, gravity, collisionData);
+    CUDA_CHECK_LAUNCH();
 }
 
 #pragma endregion

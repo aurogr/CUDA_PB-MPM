@@ -207,4 +207,5 @@ void Simulation::updateMaterialSettings(MaterialType type, MaterialSettings sett
 void Simulation::free() {
     ps.free();
     grid.free();
+    collisionManager.free();
 }

@@ -1,5 +1,10 @@
 #pragma once
 
+#include <vector>
+
+#include "cudaCheck.h"
+#include "types.h"
+
 struct CollisionObjectData {
     int type; // 0 = sphere, 1 = box
     Vector3f center;
@@ -31,11 +36,11 @@ public:
 
     void copyToDevice() {
         if (count == 0) return;
-        if (d_objects != nullptr) cudaFree(d_objects);
+        cudaFreeAndReset(d_objects);
 
         size_t bytes = count * sizeof(CollisionObjectData);
-        cudaMalloc((void**)&d_objects, bytes);
-        cudaMemcpy(d_objects, h_objects.data(), bytes, cudaMemcpyHostToDevice);
+        CUDA_CHECK(cudaMalloc((void**)&d_objects, bytes));
+        CUDA_CHECK(cudaMemcpy(d_objects, h_objects.data(), bytes, cudaMemcpyHostToDevice));
     }
 
     CollisionManagerDeviceData getDeviceData() const {
@@ -43,9 +48,6 @@ public:
     }
 
     void free() {
-        if (d_objects != nullptr) {
-            cudaFree(d_objects);
-            d_objects = nullptr;
-        }
+        cudaFreeAndReset(d_objects);
     }
 };

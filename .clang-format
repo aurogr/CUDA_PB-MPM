@@ -1,0 +1,20 @@
+# Applied to new and refactored code. Existing files are reformatted when they
+# are rewritten (Phase 2), not in bulk, to keep diffs reviewable.
+BasedOnStyle: LLVM
+Language: Cpp
+IndentWidth: 4
+ColumnLimit: 120
+AccessModifierOffset: -4
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterFunction: true
+  AfterClass: false
+  AfterStruct: false
+  AfterControlStatement: Never
+  AfterNamespace: false
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: WithoutElse
+PointerAlignment: Left
+NamespaceIndentation: None
+SortIncludes: CaseInsensitive
+IncludeBlocks: Preserve
