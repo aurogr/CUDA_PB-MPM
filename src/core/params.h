@@ -12,7 +12,6 @@ enum class SolverType : int32_t {
     Mls,   // explicit MLS-MPM (Hu et al. 2018)
 };
 
-// The first three values match the material ids the legacy launcher sends.
 enum class MaterialModel : int32_t {
     Water = 0,          // fluid: PB-MPM volume constraint, or weakly compressible EOS (bulk modulus)
     Snow = 1,           // fixed corotated elasticity + Stomakhin plasticity and hardening

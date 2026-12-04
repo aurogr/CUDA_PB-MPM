@@ -17,7 +17,6 @@ class XpbMpmConan(ConanFile):
         "with_tests": True,
         # Static third-party libraries: no DLLs to copy next to the executables.
         "glfw/*:shared": False,
-        "glew/*:shared": False,
     }
 
     # The CUDA Toolkit is a system install found by CMake. Vulkan needs no SDK: volk loads
@@ -30,7 +29,6 @@ class XpbMpmConan(ConanFile):
         self.requires("nlohmann_json/3.12.0")
         if self.options.with_viewer:
             self.requires("glfw/3.4")
-            self.requires("glew/2.2.0")  # legacy OpenGL viewer
             self.requires("volk/1.4.357.0")
             self.requires("vulkan-headers/1.4.357.0")
             self.requires("imgui/1.92.9b")

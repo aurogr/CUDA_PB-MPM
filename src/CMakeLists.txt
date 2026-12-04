@@ -182,25 +182,4 @@ if(MPM_BUILD_VIEWER)
         CLI11::CLI11
         stb::stb
     )
-
-    # --- Legacy OpenGL viewer and its PySide6 launcher, kept for comparison for now. ---
-    find_package(OpenGL REQUIRED)
-    find_package(GLEW REQUIRED CONFIG)
-
-    add_executable(legacy_viewer
-        apps/legacy_viewer/main.cpp
-        apps/legacy_viewer/render.cpp
-        apps/legacy_viewer/render.h
-    )
-    target_compile_definitions(legacy_viewer PRIVATE MPM_SCENES_DIR="${PROJECT_SOURCE_DIR}/scenes")
-    target_link_libraries(legacy_viewer PRIVATE
-        mpm::scene
-        mpm::options
-        glfw
-        GLEW::GLEW
-        OpenGL::GL
-    )
-
-    # The PySide6 launcher starts legacy_viewer; listed here so it shows up in IDEs.
-    add_custom_target(gui_launcher SOURCES ${PROJECT_SOURCE_DIR}/gui/launcher.py)
 endif()

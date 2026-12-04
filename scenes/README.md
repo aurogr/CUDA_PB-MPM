@@ -1,11 +1,11 @@
 # Scene files
 
 A scene is a TOML file describing one simulation. Run it headless with `mpm_run` or
-interactively with `legacy_viewer`:
+interactively with `mpm_viewer`:
 
 ```
 mpm_run scenes/elastic_drop_3d.toml --set solver.iterations=12 -o runs/drop_it12
-legacy_viewer scenes/elastic_drop_3d.toml
+mpm_viewer scenes/elastic_drop_3d.toml
 ```
 
 All values are SI units (m, s, kg, Pa); angles are in degrees. Vectors have one component

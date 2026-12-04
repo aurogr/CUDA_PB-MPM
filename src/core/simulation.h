@@ -52,9 +52,6 @@ struct EmitterDesc {
     bool enabled = true;
 };
 
-// RGBA colours (0xAABBGGRR, i.e. bytes R,G,B,A in memory) per material, for render export.
-using MaterialPalette = std::array<uint32_t, kMaxMaterials>;
-
 // Host copy of the particle state. Matrices are row-major 3x3; in 2D only the upper-left
 // 2x2 block is used and the rest is zero.
 struct ParticleSnapshot {
@@ -136,10 +133,6 @@ public:
     // Per-phase GPU timings, collected when SimParams::profile is set.
     virtual PhaseTimings timings() const = 0;
     virtual void resetTimings() = 0;
-
-    // Writes one xyz1 float4 position and one RGBA colour per particle into device
-    // buffers (e.g. mapped graphics buffers). Returns the particle count written.
-    virtual int writeRenderPoints(float* deviceXyzw, uint32_t* deviceRgba, const MaterialPalette& palette) const = 0;
 
     // Writes one (x, y, z, scalar) float4 and the material index per particle into device
     // buffers, for viewers that colour particles in their shaders. Enqueued on the default

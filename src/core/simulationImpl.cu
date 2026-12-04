@@ -73,17 +73,6 @@ std::array<float, 9> toArray9(const Mat<D>& m)
 }
 
 template <int D>
-__global__ void renderExportKernel(const Vec<D>* x, const int32_t* material, int count, float4* outPos,
-                                   uint32_t* outColor, MaterialPalette palette)
-{
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= count) return;
-    const Vec<D> p = x[i];
-    outPos[i] = make_float4(p[0], p[1], D == 3 ? p[2] : 0.0f, 1.0f);
-    if (outColor) outColor[i] = palette[material[i]];
-}
-
-template <int D>
 __global__ void renderDataKernel(ParticleView<D> p, MaterialTable materials, RenderScalar scalar, float4* outPos,
                                  int32_t* outMaterial)
 {
@@ -186,16 +175,6 @@ public:
 
     PhaseTimings timings() const override { return solver_->profiler.totals; }
     void resetTimings() override { solver_->profiler.totals = PhaseTimings{}; }
-
-    int writeRenderPoints(float* deviceXyzw, uint32_t* deviceRgba, const MaterialPalette& palette) const override
-    {
-        const int n = particles_.count;
-        if (n == 0) return 0;
-        renderExportKernel<D><<<(n + 255) / 256, 256>>>(particles_.x.data(), particles_.material.data(), n,
-                                                         reinterpret_cast<float4*>(deviceXyzw), deviceRgba, palette);
-        CUDA_CHECK_LAUNCH();
-        return n;
-    }
 
     int writeRenderData(float* deviceXyzs, int32_t* deviceMaterial, RenderScalar scalar) const override
     {

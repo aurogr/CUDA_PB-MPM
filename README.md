@@ -58,7 +58,6 @@ VS Code's CMake Tools picks up the same presets and sets up the MSVC environment
 Executables are written to `build/bin/<Config>/`:
 - `mpm_run.exe`: runs a scene headless and records metrics
 - `mpm_viewer.exe`: the interactive Vulkan + ImGui viewer
-- `legacy_viewer.exe`: the old OpenGL viewer, kept for comparison for now
 - `mpm_tests.exe`: unit tests and the GPU regression test against the legacy solver
 
 ## Running scenes
@@ -122,15 +121,8 @@ mpm_viewer scenes/neohookean_drop_3d.toml --frames 240 --hide-ui --color speed -
 - `src/apps/viewer/`: Vulkan + ImGui viewer. CUDA writes particles into Vulkan buffers
   through external memory (`interop.*`); shaders in `shaders/` are compiled to SPIR-V at
   build time and embedded in the executable.
-- `src/apps/legacy_viewer/`: old OpenGL viewer.
 - `scenes/`: scene files. `tools/`: analysis scripts.
 - `tests/`: Catch2 tests. GPU tests are tagged `[gpu]`; tests that open a window are labelled
   `gui` in CTest (`ctest --preset conan-release -LE gui` skips them).
-
-### Python launcher (legacy)
-The PySide6 launcher drives `legacy_viewer.exe`; `mpm_viewer` replaces both.
-```
-uv run --with PySide6 gui/launcher.py
-```
 
 See [docs/CONVENTIONS.md](docs/CONVENTIONS.md) for units, layout and coding conventions.

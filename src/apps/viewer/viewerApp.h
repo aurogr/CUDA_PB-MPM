@@ -1,7 +1,7 @@
 #pragma once
 
 // The interactive viewer: loads scene files, runs the simulation in real time and exposes
-// its parameters through an ImGui panel (replacing the PySide6 launcher of the legacy viewer).
+// its parameters through an ImGui panel.
 
 #include <filesystem>
 #include <memory>
