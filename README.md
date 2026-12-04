@@ -14,14 +14,18 @@ With Snow, Water and Elastic working for PB-MPM, we have left the 2D code on a b
 ### Phase 4. One codebase for 2D and 3D (current phase)
 The solver is templated on the dimension and both 2D and 3D are built into the same binaries,
 with a Conan + CMake build. Scenes are TOML files that run headless (with metrics for
-comparisons) or in the viewer. Next: more solvers (explicit, implicit, XPB-MPM) and a Vulkan
-viewer with ImGui.
+comparisons) or in the viewer. PB-MPM and explicit MLS-MPM share the material and grid code;
+an interactive Vulkan + ImGui viewer reads particles straight from CUDA. Next: benchmarks,
+then implicit MPM and XPB-MPM.
 
 ## Building
 
 ### Prerequisites
 - Visual Studio 2022 with the "Desktop development with C++" workload
 - CUDA Toolkit 12.8 or newer (13.x recommended; Blackwell GPUs need ≥ 12.8)
+- For the viewer, a GPU driver with Vulkan 1.3 (any recent NVIDIA driver). The Vulkan SDK is
+  not needed: Conan provides the headers, volk and the shader compiler. Install the SDK only
+  for the validation layer (`mpm_viewer --validation`).
 - Conan 2, CMake ≥ 3.25 and Ninja. One way to install them, without admin rights:
   ```
   uv tool install conan
@@ -53,7 +57,8 @@ VS Code's CMake Tools picks up the same presets and sets up the MSVC environment
 
 Executables are written to `build/bin/<Config>/`:
 - `mpm_run.exe`: runs a scene headless and records metrics
-- `legacy_viewer.exe`: the OpenGL viewer, kept until the Vulkan viewer replaces it
+- `mpm_viewer.exe`: the interactive Vulkan + ImGui viewer
+- `legacy_viewer.exe`: the old OpenGL viewer, kept for comparison for now
 - `mpm_tests.exe`: unit tests and the GPU regression test against the legacy solver
 
 ## Running scenes
@@ -80,8 +85,29 @@ uv run tools/plot_runs.py runs/it3 runs/it6 runs/it12 --label "3 it" --label "6 
 
 Interactively:
 ```
-legacy_viewer scenes/elastic_ramp_3d.toml
-legacy_viewer --dim 2 --set bodies.0.material=elastic --set emitters.0.enabled=true
+mpm_viewer scenes/elastic_ramp_3d.toml
+mpm_viewer scenes/legacy_2d.toml --set bodies.0.material=elastic --set emitters.0.enabled=true
+```
+The panel on the left picks scene files, runs, pauses and single-steps, edits dt, PB-MPM
+iterations, material parameters and emitters while the simulation runs, colours particles by
+material, speed or volume ratio J, and shows frame rate, steps per second and (when enabled)
+GPU time per solver phase. Edits apply to the running simulation; Reload restores the file.
+
+| Input | Action |
+|---|---|
+| Left drag | Orbit (3D), pan (2D) |
+| Right or middle drag, Shift + left drag | Pan |
+| Wheel | Zoom |
+| Space / N | Play–pause / single step |
+| R | Reload the scene |
+| C | Cycle the colour mode |
+| F | Reset the camera |
+| H | Hide the panel |
+| P | Save a screenshot to `screenshots/` |
+
+Figures can be rendered without interaction:
+```
+mpm_viewer scenes/neohookean_drop_3d.toml --frames 240 --hide-ui --color speed --screenshot figures/drop.png
 ```
 
 ## Source layout
@@ -93,12 +119,16 @@ legacy_viewer --dim 2 --set bodies.0.material=elastic --set emitters.0.enabled=t
 - `src/scene/`: scene files to simulations (`mpm_scene`).
 - `src/io/`: run outputs: metrics, PLY snapshots, build information (`mpm_io`).
 - `src/apps/mpm_run/`: headless runner.
-- `src/apps/legacy_viewer/`: OpenGL viewer.
+- `src/apps/viewer/`: Vulkan + ImGui viewer. CUDA writes particles into Vulkan buffers
+  through external memory (`interop.*`); shaders in `shaders/` are compiled to SPIR-V at
+  build time and embedded in the executable.
+- `src/apps/legacy_viewer/`: old OpenGL viewer.
 - `scenes/`: scene files. `tools/`: analysis scripts.
-- `tests/`: Catch2 tests. GPU tests are tagged `[gpu]`.
+- `tests/`: Catch2 tests. GPU tests are tagged `[gpu]`; tests that open a window are labelled
+  `gui` in CTest (`ctest --preset conan-release -LE gui` skips them).
 
-### Python launcher
-The PySide6 launcher starts `build/bin/Release/legacy_viewer.exe` and lets you change parameters while it runs:
+### Python launcher (legacy)
+The PySide6 launcher drives `legacy_viewer.exe`; `mpm_viewer` replaces both.
 ```
 uv run --with PySide6 gui/launcher.py
 ```

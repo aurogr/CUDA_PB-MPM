@@ -37,3 +37,20 @@ add_test(NAME mpm_run.neohookean_drop_2d
 add_test(NAME mpm_run.mls_outputs
     COMMAND ${CMAKE_COMMAND} -DDIR=${MPM_TEST_MLS_DIR} -DEXPECT_ELASTIC=ON -P ${CMAKE_CURRENT_SOURCE_DIR}/check_run_outputs.cmake)
 set_tests_properties(mpm_run.mls_outputs PROPERTIES DEPENDS mpm_run.neohookean_drop_2d)
+
+# The viewer opens a window, renders a few frames of a 3D scene through CUDA-Vulkan interop
+# and saves the last one. Needs a display and a Vulkan driver: label "gui" (ctest -LE gui
+# skips it).
+if(TARGET mpm_viewer)
+    set(MPM_TEST_SCREENSHOT ${PROJECT_BINARY_DIR}/test_runs/viewer/neohookean_drop_3d.png)
+    # A screenshot left over from an earlier run must not pass the check.
+    add_test(NAME mpm_viewer.clean COMMAND ${CMAKE_COMMAND} -E rm -f ${MPM_TEST_SCREENSHOT})
+    add_test(NAME mpm_viewer.neohookean_drop_3d
+        COMMAND mpm_viewer ${PROJECT_SOURCE_DIR}/scenes/neohookean_drop_3d.toml
+                --frames 60 --hide-ui --no-vsync --screenshot ${MPM_TEST_SCREENSHOT})
+    add_test(NAME mpm_viewer.screenshot
+        COMMAND ${CMAKE_COMMAND} -DFILE=${MPM_TEST_SCREENSHOT} -P ${CMAKE_CURRENT_SOURCE_DIR}/check_screenshot.cmake)
+    set_tests_properties(mpm_viewer.clean mpm_viewer.neohookean_drop_3d mpm_viewer.screenshot PROPERTIES LABELS gui)
+    set_tests_properties(mpm_viewer.neohookean_drop_3d PROPERTIES DEPENDS mpm_viewer.clean)
+    set_tests_properties(mpm_viewer.screenshot PROPERTIES DEPENDS mpm_viewer.neohookean_drop_3d)
+endif()

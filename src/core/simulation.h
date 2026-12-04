@@ -69,6 +69,12 @@ struct ParticleSnapshot {
 
 enum class SnapshotFields { Kinematics, All };
 
+// Per-particle scalar that writeRenderData stores next to each position, for colour maps.
+enum class RenderScalar {
+    Speed,       // |v| (m/s)
+    VolumeRatio, // J for water, det F otherwise (as in the metrics)
+};
+
 // GPU time per solver phase (ms), summed over the steps since the last reset. `material` is
 // the constraint projection of position-based solvers or the stress evaluation of
 // force-based ones.
@@ -95,6 +101,8 @@ public:
 
     void setDt(float dt) { params_.dt = dt; }
     void setSolverIterations(int iterations) { params_.solverIterations = iterations; }
+    // Per-phase GPU timing (see timings()); costs a synchronisation per step.
+    void setProfiling(bool enabled) { params_.profile = enabled; }
 
     // Throws std::invalid_argument if the solver does not implement the material's model.
     int addMaterial(const MaterialParams& material);
@@ -132,6 +140,11 @@ public:
     // Writes one xyz1 float4 position and one RGBA colour per particle into device
     // buffers (e.g. mapped graphics buffers). Returns the particle count written.
     virtual int writeRenderPoints(float* deviceXyzw, uint32_t* deviceRgba, const MaterialPalette& palette) const = 0;
+
+    // Writes one (x, y, z, scalar) float4 and the material index per particle into device
+    // buffers, for viewers that colour particles in their shaders. Enqueued on the default
+    // stream; returns the particle count written.
+    virtual int writeRenderData(float* deviceXyzs, int32_t* deviceMaterial, RenderScalar scalar) const = 0;
 
 protected:
     explicit Simulation(const SimParams& params);

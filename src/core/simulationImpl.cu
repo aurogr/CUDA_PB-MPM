@@ -84,6 +84,21 @@ __global__ void renderExportKernel(const Vec<D>* x, const int32_t* material, int
 }
 
 template <int D>
+__global__ void renderDataKernel(ParticleView<D> p, MaterialTable materials, RenderScalar scalar, float4* outPos,
+                                 int32_t* outMaterial)
+{
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= p.count) return;
+    const Vec<D> x = p.x[i];
+    const int32_t m = p.material[i];
+    float s;
+    if (scalar == RenderScalar::Speed) s = p.v[i].length();
+    else s = materials.entries[m].model == MaterialModel::Water ? p.J[i] : p.F[i].det();
+    outPos[i] = make_float4(x[0], x[1], D == 3 ? x[2] : 0.0f, s);
+    outMaterial[i] = m;
+}
+
+template <int D>
 class SimulationImpl final : public Simulation {
 public:
     explicit SimulationImpl(const SimParams& params) : Simulation(params)
@@ -178,6 +193,18 @@ public:
         if (n == 0) return 0;
         renderExportKernel<D><<<(n + 255) / 256, 256>>>(particles_.x.data(), particles_.material.data(), n,
                                                          reinterpret_cast<float4*>(deviceXyzw), deviceRgba, palette);
+        CUDA_CHECK_LAUNCH();
+        return n;
+    }
+
+    int writeRenderData(float* deviceXyzs, int32_t* deviceMaterial, RenderScalar scalar) const override
+    {
+        const int n = particles_.count;
+        if (n == 0) return 0;
+        // The kernel only reads the particles; ParticleView is non-const for the solvers.
+        const ParticleView<D> view = ParticleView<D>::of(const_cast<Particles<D>&>(particles_));
+        renderDataKernel<D><<<(n + 255) / 256, 256>>>(view, materials_, scalar, reinterpret_cast<float4*>(deviceXyzs),
+                                                       deviceMaterial);
         CUDA_CHECK_LAUNCH();
         return n;
     }

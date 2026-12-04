@@ -107,10 +107,84 @@ target_link_libraries(mpm_run PRIVATE
     nlohmann_json::nlohmann_json
 )
 
-# --- Legacy OpenGL viewer, kept until the Vulkan viewer replaces it. ---
+# --- Interactive viewer: Vulkan (through volk) + ImGui, particles shared with CUDA. ---
 if(MPM_BUILD_VIEWER)
-    find_package(OpenGL REQUIRED)
     find_package(glfw3 REQUIRED CONFIG)
+    find_package(volk REQUIRED CONFIG)
+    find_package(VulkanHeaders REQUIRED CONFIG)
+    find_package(imgui REQUIRED CONFIG)
+    find_package(stb REQUIRED CONFIG)
+
+    # Shaders are compiled to SPIR-V and embedded as uint32_t arrays (no files to ship).
+    find_program(MPM_GLSLANG NAMES glslang glslangValidator HINTS ${MPM_GLSLANG_DIR} REQUIRED)
+    set(MPM_SHADER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/apps/viewer/shaders)
+    set(MPM_SHADER_OUT ${PROJECT_BINARY_DIR}/generated/viewer/shaders)
+    file(MAKE_DIRECTORY ${MPM_SHADER_OUT})
+    set(MPM_SHADER_HEADERS)
+    foreach(shader particles.vert particles.frag lines.vert lines.frag)
+        # particles.vert -> kParticlesVert
+        string(REGEX MATCH "^[a-z]+" stem ${shader})
+        string(REGEX MATCH "[a-z]+$" stage ${shader})
+        string(SUBSTRING ${stem} 0 1 first)
+        string(TOUPPER ${first} first)
+        string(SUBSTRING ${stem} 1 -1 rest)
+        string(SUBSTRING ${stage} 0 1 stageFirst)
+        string(TOUPPER ${stageFirst} stageFirst)
+        string(SUBSTRING ${stage} 1 -1 stageRest)
+        set(var k${first}${rest}${stageFirst}${stageRest})
+        set(out ${MPM_SHADER_OUT}/${shader}.h)
+        add_custom_command(
+            OUTPUT ${out}
+            COMMAND ${MPM_GLSLANG} -V --target-env vulkan1.3 --vn ${var} -o ${out} ${MPM_SHADER_DIR}/${shader}
+            DEPENDS ${MPM_SHADER_DIR}/${shader} ${MPM_SHADER_DIR}/common.glsl
+            COMMENT "Compiling shader ${shader}"
+            VERBATIM
+        )
+        list(APPEND MPM_SHADER_HEADERS ${out})
+    endforeach()
+
+    # ImGui's GLFW and Vulkan backends, copied out of the imgui package by conanfile.py.
+    add_library(mpm_imgui_backends STATIC
+        ${MPM_IMGUI_BINDINGS_DIR}/imgui_impl_glfw.cpp
+        ${MPM_IMGUI_BINDINGS_DIR}/imgui_impl_vulkan.cpp
+    )
+    target_include_directories(mpm_imgui_backends PUBLIC ${MPM_IMGUI_BINDINGS_DIR})
+    target_compile_definitions(mpm_imgui_backends PUBLIC IMGUI_IMPL_VULKAN_USE_VOLK)
+    target_link_libraries(mpm_imgui_backends PUBLIC imgui::imgui glfw volk::volk vulkan-headers::vulkan-headers)
+
+    add_executable(mpm_viewer
+        apps/viewer/main.cpp
+        apps/viewer/camera.h
+        apps/viewer/interop.cpp
+        apps/viewer/interop.h
+        apps/viewer/sceneRenderer.cpp
+        apps/viewer/sceneRenderer.h
+        apps/viewer/screenshot.cpp
+        apps/viewer/screenshot.h
+        apps/viewer/viewerApp.cpp
+        apps/viewer/viewerApp.h
+        apps/viewer/vk.h
+        apps/viewer/vulkanContext.cpp
+        apps/viewer/vulkanContext.h
+        apps/viewer/shaders/common.glsl
+        apps/viewer/shaders/lines.frag
+        apps/viewer/shaders/lines.vert
+        apps/viewer/shaders/particles.frag
+        apps/viewer/shaders/particles.vert
+        ${MPM_SHADER_HEADERS}
+    )
+    target_include_directories(mpm_viewer PRIVATE ${PROJECT_BINARY_DIR}/generated/viewer)
+    target_compile_definitions(mpm_viewer PRIVATE MPM_SCENES_DIR="${PROJECT_SOURCE_DIR}/scenes")
+    target_link_libraries(mpm_viewer PRIVATE
+        mpm::scene
+        mpm::options
+        mpm_imgui_backends
+        CLI11::CLI11
+        stb::stb
+    )
+
+    # --- Legacy OpenGL viewer and its PySide6 launcher, kept for comparison for now. ---
+    find_package(OpenGL REQUIRED)
     find_package(GLEW REQUIRED CONFIG)
 
     add_executable(legacy_viewer
