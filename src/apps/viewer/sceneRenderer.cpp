@@ -25,6 +25,7 @@ constexpr uint32_t rgba(int r, int g, int b) { return uint32_t(r) | uint32_t(g) 
 constexpr uint32_t kDomainColor = rgba(110, 110, 110);
 constexpr uint32_t kWallColor = rgba(80, 80, 80);
 constexpr uint32_t kColliderColor = rgba(200, 120, 110);
+constexpr uint32_t kFixtureColor = rgba(120, 170, 220); // sticky colliders (clamps)
 
 // Rotates a local point by R = Rz * Ry * Rx and translates it.
 Vec3 place(const mpm::ColliderDesc& c, Vec3 p)
@@ -99,7 +100,7 @@ std::vector<uint8_t> buildLines(const mpm::Simulation& sim, uint32_t& vertexCoun
         // In 3D the domain walls would hide the scene; in 2D their outlines show where the
         // fluid can go.
         if (c.isBoundary && !flat) continue;
-        const uint32_t color = c.isBoundary ? kWallColor : kColliderColor;
+        const uint32_t color = c.isBoundary ? kWallColor : c.sticky ? kFixtureColor : kColliderColor;
         const auto transform = [&](const Vec3& v) { return place(c, v); };
         if (c.shape == Shape::Box) {
             const Vec3 h = {c.halfExtents[0], c.halfExtents[1], flat ? 0.0f : c.halfExtents[2]};

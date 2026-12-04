@@ -103,16 +103,16 @@ TEST_CASE("Scene errors name the offending key", "[scene]")
     CHECK_THAT(parseError("[simulation\n"), ContainsSubstring("scene:1"));
 }
 
-TEST_CASE("Every scene in scenes/ parses", "[scene]")
+TEST_CASE("Every scene in scenes/ (and subfolders) parses", "[scene]")
 {
     int count = 0;
-    for (const auto& entry : std::filesystem::directory_iterator(MPM_SCENES_DIR)) {
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(MPM_SCENES_DIR)) {
         if (entry.path().extension() != ".toml") continue;
         INFO(entry.path().string());
         CHECK_NOTHROW(loadScene(entry.path()));
         ++count;
     }
-    CHECK(count >= 5);
+    CHECK(count >= 12);
 }
 
 TEST_CASE("Scenes build simulations with the expected contents", "[scene][gpu]")

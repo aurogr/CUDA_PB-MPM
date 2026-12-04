@@ -117,14 +117,35 @@ Metrics computeMetrics(const ParticleSnapshot& s, const SimParams& params, const
     return m;
 }
 
-MetricsWriter::MetricsWriter(const std::string& path) : out_(path)
+std::array<double, 3> meanPosition(const ParticleSnapshot& s, const std::vector<int>& indices)
+{
+    std::array<double, 3> sum{};
+    for (int i : indices)
+        for (int a = 0; a < 3; ++a) sum[a] += s.x[i][a];
+    if (!indices.empty())
+        for (double& v : sum) v /= static_cast<double>(indices.size());
+    return sum;
+}
+
+bool isFinite(const Metrics& m)
+{
+    double sum = m.kineticEnergy + m.potentialEnergy + m.jMin + m.jMax;
+    for (int a = 0; a < 3; ++a) sum += m.momentum[a] + m.centerOfMass[a];
+    if (!std::isnan(m.elasticEnergy)) sum += m.elasticEnergy;
+    return std::isfinite(sum);
+}
+
+MetricsWriter::MetricsWriter(const std::string& path, const std::vector<std::string>& probeNames) : out_(path)
 {
     if (!out_) throw std::runtime_error("cannot write " + path);
     out_.precision(9);
     out_ << "time,step,particles,kinetic_energy,potential_energy,elastic_energy,total_energy,"
             "momentum_x,momentum_y,momentum_z,angular_momentum_x,angular_momentum_y,angular_momentum_z,"
             "com_x,com_y,com_z,min_x,min_y,min_z,max_x,max_y,max_z,j_min,j_mean,j_max,"
-            "interval_steps,wall_ms_per_step,gpu_ms_per_step,material_ms,p2g_ms,grid_ms,g2p_ms,integrate_ms\n";
+            "interval_steps,wall_ms_per_step,gpu_ms_per_step,material_ms,p2g_ms,grid_ms,g2p_ms,integrate_ms";
+    for (const std::string& name : probeNames)
+        out_ << ",probe_" << name << "_x,probe_" << name << "_y,probe_" << name << "_z";
+    out_ << '\n';
 }
 
 void MetricsWriter::write(const Metrics& m, const IntervalTiming& t)
@@ -150,6 +171,7 @@ void MetricsWriter::write(const Metrics& m, const IntervalTiming& t)
         out_ << ',';
         if (g > 0) out_ << v / g;
     }
+    for (const auto& p : m.probes) out_ << ',' << p[0] << ',' << p[1] << ',' << p[2];
     out_ << '\n';
     out_.flush();
 }

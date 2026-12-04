@@ -5,6 +5,7 @@
 //
 // Output directory:
 //   manifest.json   scene, overrides, git revision, GPU, CUDA versions, timings, status
+//                   ("completed", or "diverged" when values became NaN/infinite: exit code 3)
 //   scene.toml      the scene after overrides (rerun with: mpm_run <dir>/scene.toml)
 //   metrics.csv     energies, momenta, bounds, volume ratios and per-phase timings over time
 //   snapshots/      particles as PLY every output.snapshot_interval seconds
@@ -133,6 +134,7 @@ int main(int argc, char** argv)
          {{"dim", sp.dim},
           {"solver", mpm::solverName(sp.solver)},
           {"dt", floatForJson(sp.dt)},
+          {"explicit_cfl", floatForJson(scene.explicitCfl)},
           {"dx", floatForJson(sp.dx)},
           {"iterations", sp.solverIterations},
           {"deterministic", sp.deterministic},
@@ -154,6 +156,25 @@ int main(int argc, char** argv)
     std::vector<mpm::MaterialParams> materials;
     for (const auto& m : scene.materials) materials.push_back(m.params);
 
+    // Probes select their particles in the initial state.
+    std::vector<std::vector<int>> probeIndices;
+    std::vector<std::string> probeNames;
+    if (!scene.probes.empty()) {
+        mpm::ParticleSnapshot initial;
+        sim->download(initial, mpm::SnapshotFields::Kinematics);
+        nlohmann::json probes = nlohmann::json::object();
+        for (const auto& p : scene.probes) {
+            probeIndices.push_back(mpm::scene::probeParticles(p, initial, sp.dim));
+            probeNames.push_back(p.name);
+            if (probeIndices.back().empty()) {
+                std::cerr << "error: probe '" << p.name << "' contains no particles\n";
+                return 2;
+            }
+            probes[p.name] = {{"particles", probeIndices.back().size()}};
+        }
+        manifest["probes"] = probes;
+    }
+
     const double dt = sp.dt;
     const int64_t totalSteps = static_cast<int64_t>(std::llround(scene.output.endTime / dt));
     auto every = [dt](double interval) -> int64_t {
@@ -163,15 +184,20 @@ int main(int argc, char** argv)
     const int64_t snapshotEvery = every(scene.output.snapshotInterval);
     if (snapshotEvery) fs::create_directories(out / "snapshots");
 
-    mpm::io::MetricsWriter metrics((out / "metrics.csv").string());
+    mpm::io::MetricsWriter metrics((out / "metrics.csv").string(), probeNames);
     mpm::ParticleSnapshot snapshot;
+    bool diverged = false;
     auto record = [&](int64_t step, const mpm::io::IntervalTiming& timing) {
         const bool doMetrics = step % metricsEvery == 0 || step == totalSteps;
         const bool doSnapshot = snapshotEvery && step % snapshotEvery == 0;
         if (!doMetrics && !doSnapshot) return;
         sim->download(snapshot, mpm::SnapshotFields::All);
-        if (doMetrics)
-            metrics.write(mpm::io::computeMetrics(snapshot, sp, materials, sim->time(), step), timing);
+        if (doMetrics) {
+            mpm::io::Metrics m = mpm::io::computeMetrics(snapshot, sp, materials, sim->time(), step);
+            for (const auto& indices : probeIndices) m.probes.push_back(mpm::io::meanPosition(snapshot, indices));
+            metrics.write(m, timing);
+            diverged = !mpm::io::isFinite(m);
+        }
         if (doSnapshot) {
             std::ostringstream name;
             name << "frame_" << std::setw(6) << std::setfill('0') << step / snapshotEvery << ".ply";
@@ -207,6 +233,11 @@ int main(int argc, char** argv)
         record(step, interval);
         interval = {};
         sim->resetTimings();
+        if (diverged) {
+            std::cerr << "[mpm_run] diverged at t = " << sim->time() << " s (step " << step << ")\n";
+            manifest["diverged_at"] = {{"time", sim->time()}, {"step", step}};
+            break;
+        }
 
         if (!quiet && std::chrono::duration<double>(Clock::now() - lastProgress).count() > 2.0) {
             lastProgress = Clock::now();
@@ -219,15 +250,16 @@ int main(int argc, char** argv)
     }
 
     const double wallSeconds = msSince(runStart) / 1000.0;
-    manifest["status"] = "completed";
+    const int64_t stepsDone = sim->stepCount();
+    manifest["status"] = diverged ? "diverged" : "completed";
     manifest["finished"] = timestamp("%Y-%m-%dT%H:%M:%S");
-    manifest["result"] = {{"steps", totalSteps},
+    manifest["result"] = {{"steps", stepsDone},
                           {"particles", sim->particleCount()},
                           {"wall_seconds", wallSeconds},
-                          {"stepping_ms_per_step", totalSteps ? steppingMs / totalSteps : 0.0}};
+                          {"stepping_ms_per_step", stepsDone ? steppingMs / stepsDone : 0.0}};
     writeJson(out / "manifest.json", manifest);
     if (!quiet)
         std::cerr << "[mpm_run] done in " << std::setprecision(3) << wallSeconds << " s ("
-                  << (totalSteps ? steppingMs / totalSteps : 0.0) << " ms/step stepping)\n";
-    return 0;
+                  << (stepsDone ? steppingMs / stepsDone : 0.0) << " ms/step stepping)\n";
+    return diverged ? 3 : 0;
 }

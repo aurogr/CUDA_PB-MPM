@@ -2,6 +2,7 @@ find_package(Catch2 3 REQUIRED CONFIG)
 include(Catch)
 
 add_executable(mpm_tests
+    test_bench_features.cpp
     test_constitutive.cpp
     test_legacy_scenes.cpp
     test_math.cpp
@@ -37,6 +38,12 @@ add_test(NAME mpm_run.neohookean_drop_2d
 add_test(NAME mpm_run.mls_outputs
     COMMAND ${CMAKE_COMMAND} -DDIR=${MPM_TEST_MLS_DIR} -DEXPECT_ELASTIC=ON -P ${CMAKE_CURRENT_SOURCE_DIR}/check_run_outputs.cmake)
 set_tests_properties(mpm_run.mls_outputs PROPERTIES DEPENDS mpm_run.neohookean_drop_2d)
+
+# An explicit run far above its stability limit is detected and stopped.
+add_test(NAME mpm_run.divergence
+    COMMAND ${CMAKE_COMMAND} -DMPM_RUN=$<TARGET_FILE:mpm_run>
+            -DSCENE=${PROJECT_SOURCE_DIR}/scenes/neohookean_drop_2d.toml
+            -DDIR=${PROJECT_BINARY_DIR}/test_runs/divergence -P ${CMAKE_CURRENT_SOURCE_DIR}/check_divergence.cmake)
 
 # The viewer opens a window, renders a few frames of a 3D scene through CUDA-Vulkan interop
 # and saves the last one. Needs a display and a Vulkan driver: label "gui" (ctest -LE gui

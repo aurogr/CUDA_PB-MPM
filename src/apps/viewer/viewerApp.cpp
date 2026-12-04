@@ -121,7 +121,7 @@ ViewerApp::ViewerApp(ViewerOptions options) : options_(std::move(options))
     initImGui();
 
     std::error_code ec;
-    for (const auto& entry : std::filesystem::directory_iterator(options_.scenesDir, ec))
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(options_.scenesDir, ec))
         if (entry.path().extension() == ".toml") sceneFiles_.push_back(entry.path());
     std::sort(sceneFiles_.begin(), sceneFiles_.end());
 }
@@ -432,10 +432,16 @@ void ViewerApp::drawUi()
 void ViewerApp::drawSceneSection()
 {
     if (!ImGui::CollapsingHeader("Scene", ImGuiTreeNodeFlags_DefaultOpen)) return;
-    const std::string current = scenePath_.filename().string();
+    // Paths relative to the scenes directory, e.g. bench/cantilever_3d.toml.
+    const auto display = [&](const std::filesystem::path& p) {
+        std::error_code ec;
+        const std::filesystem::path rel = std::filesystem::relative(p, options_.scenesDir, ec);
+        return (ec || rel.empty() || rel.native()[0] == '.' ? p.filename() : rel).generic_string();
+    };
+    const std::string current = display(scenePath_);
     if (ImGui::BeginCombo("File", current.c_str())) {
         for (const auto& file : sceneFiles_) {
-            const std::string name = file.filename().string();
+            const std::string name = display(file);
             if (ImGui::Selectable(name.c_str(), name == current)) loadScene(file, {});
         }
         ImGui::EndCombo();

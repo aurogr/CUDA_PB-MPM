@@ -35,7 +35,15 @@ struct Metrics {
     double jMin = 0.0;
     double jMean = 0.0;
     double jMax = 0.0;
+    // Mean position of each probe's particles (see MetricsWriter), filled in by the caller.
+    std::vector<std::array<double, 3>> probes;
 };
+
+// Mean position of the given particles.
+std::array<double, 3> meanPosition(const ParticleSnapshot& snapshot, const std::vector<int>& indices);
+
+// False if any value is NaN or infinite: the simulation has diverged.
+bool isFinite(const Metrics& m);
 
 // Per-particle volume ratio J (see Metrics). materials[i] describes material id i.
 std::vector<float> volumeRatios(const ParticleSnapshot& snapshot, int dim, const std::vector<MaterialParams>& materials);
@@ -54,7 +62,8 @@ struct IntervalTiming {
 // Writes one CSV row per call to metrics.csv.
 class MetricsWriter {
 public:
-    explicit MetricsWriter(const std::string& path);
+    // probeNames: one probe_<name>_{x,y,z} column triple each, after the fixed columns.
+    explicit MetricsWriter(const std::string& path, const std::vector<std::string>& probeNames = {});
     void write(const Metrics& m, const IntervalTiming& timing);
 
 private:

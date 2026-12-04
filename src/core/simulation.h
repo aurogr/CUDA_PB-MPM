@@ -27,6 +27,9 @@ struct ColliderDesc {
     // Box orientation as Euler angles in radians, R = Rz * Ry * Rx. 2D uses only z.
     Float3 rotation{};
     float friction = 0.2f;
+    // A fixture rather than an obstacle: grid nodes inside it are held still and particles
+    // inside it are not pushed out, so material placed in it is clamped (cantilevers).
+    bool sticky = false;
     // Domain walls; viewers may skip drawing them.
     bool isBoundary = false;
 };
@@ -34,6 +37,10 @@ struct ColliderDesc {
 struct ParticleBatch {
     std::vector<Float3> positions;
     Float3 velocity{};
+    // Rigid rotation added to the velocity: v += omega x (x - center). In 2D only
+    // angularVelocity[2] is used.
+    Float3 angularVelocity{};
+    Float3 center{};
     int material = 0;
     float volume = 0.0f; // initial volume per particle (m^3, or m^2 in 2D)
 };

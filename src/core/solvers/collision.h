@@ -13,7 +13,8 @@ inline constexpr float kRelativeEps = 1e-5f;
 
 // Projects a grid node's u so the node does not move into a collider, with Coulomb friction
 // on the tangential part. The node is tested at xi + lookahead * u (lookahead = dt for a
-// velocity, 1 for a displacement).
+// velocity, 1 for a displacement). Sticky colliders are fixtures instead: nodes inside them
+// get u = 0 (a clamped boundary), whatever their motion.
 template <int D>
 __device__ void collideGridNode(const Vec<D>& xi, Vec<D>& u, float lookahead, ColliderSet<D> colliders, float eps)
 {
@@ -21,6 +22,11 @@ __device__ void collideGridNode(const Vec<D>& xi, Vec<D>& u, float lookahead, Co
         const Collider<D> obj = colliders.items[c];
         float phi;
         Vec<D> n;
+        if (obj.sticky) {
+            colliderDistance(obj, xi, eps, phi, n);
+            if (phi <= 0.0f) u = Vec<D>();
+            continue;
+        }
         colliderDistance(obj, xi + u * lookahead, eps, phi, n);
         if (phi > 0.0f) continue;
 
@@ -40,11 +46,12 @@ __device__ void collideGridNode(const Vec<D>& xi, Vec<D>& u, float lookahead, Co
 }
 
 // Moves a particle that ended up inside a collider back to the surface and removes the
-// inward part of its u.
+// inward part of its u. Particles inside sticky colliders stay where they are.
 template <int D>
 __device__ void pushOutOfColliders(Vec<D>& x, Vec<D>& u, ColliderSet<D> colliders, float eps)
 {
     for (int c = 0; c < colliders.count; ++c) {
+        if (colliders.items[c].sticky) continue;
         float phi;
         Vec<D> n;
         colliderDistance(colliders.items[c], x, eps, phi, n);

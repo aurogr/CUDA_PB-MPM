@@ -1,0 +1,46 @@
+name = "twisting_bar_3d"
+description = "A soft Neo-Hookean bar clamped at one end and released spinning about its axis: it winds up, then twists back and forth (no gravity)."
+
+[simulation]
+dim = 3
+domain = [1.5, 0.75, 0.75]
+dx = 0.03125             # 1 / 32 m
+dt = 0.002               # cap; MLS takes explicit_cfl * dx / c
+explicit_cfl = 0.5
+gravity = [0.0, 0.0, 0.0]
+
+[solver]
+type = "mls"
+iterations = 8
+
+[output]
+end_time = 2.0
+metrics_interval = 0.005
+
+[[materials]]
+name = "rubber"
+model = "neo_hookean"
+density = 1000
+youngs_modulus = 1e5
+poisson_ratio = 0.3
+
+[[colliders]]
+shape = "box"
+center = [0.125, 0.375, 0.375]
+half_extents = [0.125, 0.2, 0.2]
+sticky = true
+
+[[bodies]]
+shape = "box"
+material = "rubber"
+center = [0.75, 0.375, 0.375]
+half_extents = [0.6, 0.1, 0.1]     # x from 0.15 to 1.35
+angular_velocity = [8.0, 0.0, 0.0] # rad/s about the bar's axis
+particles_per_cell = 2
+jitter = 0.0
+
+# A corner of the free end: its (y, z) traces the twist angle.
+[[probes]]
+name = "corner"
+center = [1.33, 0.465, 0.465]
+radius = 0.03

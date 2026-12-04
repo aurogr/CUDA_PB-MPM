@@ -1,0 +1,111 @@
+# Benchmark suite for the paper: accuracy, conservation and cost of the solvers on the
+# standard scenes in scenes/bench/. Run with
+#
+#   uv run tools/bench.py bench/paper.toml            (about 6 minutes on an RTX 5060 laptop GPU)
+#
+# Each case: scene, fixed overrides (`set`), an optional `sweep` (x axis of the figures) and
+# `variants` (one series each). `plots` names the panels of a sweep figure (see METRICS in
+# tools/bench.py). PB-MPM variants use the `elastic` constraint model, which has no Young's
+# modulus: compare them with MLS-MPM qualitatively (stiffness, cost, conservation), not at
+# equal material parameters. That comparison needs the XPB-MPM constraints (docs/SOLVERS.md).
+
+name = "paper"
+
+# --- Accuracy against beam theory ---------------------------------------------------------
+
+[[cases]]
+name = "cantilever_stiffness"
+description = "3D cantilever, MLS-MPM, Young's modulus sweep: tip deflection and period vs Euler-Bernoulli, cost vs stiffness"
+scene = "scenes/bench/cantilever_3d.toml"
+sweep = { "materials.beam.youngs_modulus" = [2e6, 5e6, 1e7, 2e7, 5e7] }
+x_label = "Young's modulus (Pa)"
+plots = ["tip_deflection", "tip_period", "wall_per_sim_second"]
+reference = { kind = "cantilever", probe = "tip", free_length = 0.65, thickness = 0.1 }
+[[cases.variants]]
+label = "MLS-MPM"
+
+[[cases]]
+name = "cantilever_resolution"
+description = "Cantilever (E = 10 MPa), MLS-MPM, grid refinement in 2D and 3D: convergence of the tip deflection and cost"
+scene = "scenes/bench/cantilever_3d.toml"
+sweep = { "simulation.dx" = [0.03125, 0.0208333333, 0.015625, 0.0104166667] }   # 1/32, 1/48, 1/64, 1/96
+x_label = "Cell size dx (m)"
+plots = ["tip_deflection", "tip_period", "wall_per_sim_second"]
+reference = { kind = "cantilever", probe = "tip", free_length = 0.65, thickness = 0.1 }
+[[cases.variants]]
+label = "MLS-MPM 2D"
+scene = "scenes/bench/cantilever_2d.toml"
+[[cases.variants]]
+label = "MLS-MPM 3D"
+
+# --- PB-MPM: stiffness depends on iterations and time step -------------------------------
+
+[[cases]]
+name = "cantilever_iterations"
+description = "3D cantilever, PB-MPM elastic constraints: deflection and cost vs iterations at two time steps"
+scene = "scenes/bench/cantilever_3d.toml"
+set = ["solver.type=pbmpm", "materials.beam.model=elastic"]
+sweep = { "solver.iterations" = [2, 4, 8, 16, 32] }
+x_label = "Constraint iterations per step"
+plots = ["tip_deflection", "tip_period", "ms_per_step"]
+probe = "tip"
+[[cases.variants]]
+label = "PB-MPM, dt = 1 ms"
+set = ["simulation.dt=0.001"]
+[[cases.variants]]
+label = "PB-MPM, dt = 0.25 ms"
+set = ["simulation.dt=0.00025"]
+
+# --- Conservation and qualitative behaviour ----------------------------------------------
+
+[[cases]]
+name = "two_balls"
+description = "Head-on collision of two balls without gravity: momentum and energy"
+scene = "scenes/bench/two_balls_3d.toml"
+[[cases.variants]]
+label = "MLS-MPM"
+[[cases.variants]]
+label = "PB-MPM (8 it)"
+set = ["solver.type=pbmpm", "materials.rubber.model=elastic", "simulation.dt=0.001"]
+
+[[cases]]
+name = "twisting_bar"
+description = "Clamped bar released spinning: torsional oscillation"
+scene = "scenes/bench/twisting_bar_3d.toml"
+[[cases.variants]]
+label = "MLS-MPM"
+[[cases.variants]]
+label = "PB-MPM (8 it)"
+set = ["solver.type=pbmpm", "materials.rubber.model=elastic", "simulation.dt=0.001"]
+
+[[cases]]
+name = "ball_drop"
+description = "Ball thrown onto the floor: contact, bounce, energy loss"
+scene = "scenes/neohookean_drop_3d.toml"
+set = ["output.end_time=1.0"]
+[[cases.variants]]
+label = "MLS-MPM"
+[[cases.variants]]
+label = "PB-MPM (8 it)"
+set = ["solver.type=pbmpm", "materials.rubber.model=elastic", "simulation.dt=0.001", "solver.iterations=8"]
+
+# --- Performance scaling -----------------------------------------------------------------
+
+[[cases]]
+name = "scaling"
+description = "Cost per step vs particle count (two balls, 3D, refined grid), same dt for both solvers; no profiling sync"
+scene = "scenes/bench/two_balls_3d.toml"
+set = ["simulation.dt=0.00025", "simulation.explicit_cfl=0", "output.end_time=0.05", "simulation.max_particles=1000000"]
+sweep = { "simulation.dx" = [0.0625, 0.03125, 0.0208333333, 0.015625, 0.0104166667, 0.0078125] }
+x = "particles"
+x_label = "Particles"
+plots = ["ms_per_step"]
+no_profile = true
+[[cases.variants]]
+label = "MLS-MPM"
+[[cases.variants]]
+label = "MLS-MPM, deterministic"
+set = ["simulation.deterministic=true"]
+[[cases.variants]]
+label = "PB-MPM (8 it)"
+set = ["solver.type=pbmpm", "materials.rubber.model=elastic", "solver.iterations=8"]

@@ -15,8 +15,9 @@ With Snow, Water and Elastic working for PB-MPM, we have left the 2D code on a b
 The solver is templated on the dimension and both 2D and 3D are built into the same binaries,
 with a Conan + CMake build. Scenes are TOML files that run headless (with metrics for
 comparisons) or in the viewer. PB-MPM and explicit MLS-MPM share the material and grid code;
-an interactive Vulkan + ImGui viewer reads particles straight from CUDA. Next: benchmarks,
-then implicit MPM and XPB-MPM.
+an interactive Vulkan + ImGui viewer reads particles straight from CUDA, and a benchmark suite
+measures accuracy (against beam theory), conservation and cost. Next: P2G performance, then
+implicit MPM and XPB-MPM.
 
 ## Building
 
@@ -72,10 +73,18 @@ mpm_run scenes/legacy_2d.toml --end-time 1 --snapshot-interval 0.02 --determinis
 Each run directory holds `manifest.json` (scene, overrides, git revision, GPU, CUDA versions,
 timings), `scene.toml` (the scene with overrides applied, so `mpm_run runs/drop/scene.toml`
 repeats the run), `metrics.csv` (kinetic, gravitational and elastic energy, momenta, bounds,
-volume ratio J and GPU time per solver phase over time) and, with a snapshot interval, `snapshots/*.ply`.
+volume ratio J, GPU time per solver phase and probe positions over time) and, with a snapshot
+interval, `snapshots/*.ply`. A run whose values become NaN or infinite stops with status
+`diverged` in the manifest and exit code 3.
 
 `--deterministic` (or `simulation.deterministic = true`) makes runs bitwise reproducible at
 roughly 10% extra cost; without it, float atomics make repeated runs differ slightly.
+
+Benchmark suite (standard scenes in `scenes/bench/`, sweeps, summary table and figures; see
+[docs/BENCHMARKS.md](docs/BENCHMARKS.md) for the cases and current results):
+```
+uv run tools/bench.py bench/paper.toml
+```
 
 Comparing runs in figures (PNG + PDF, plus a CSV of the plotted timings):
 ```
@@ -121,7 +130,8 @@ mpm_viewer scenes/neohookean_drop_3d.toml --frames 240 --hide-ui --color speed -
 - `src/apps/viewer/`: Vulkan + ImGui viewer. CUDA writes particles into Vulkan buffers
   through external memory (`interop.*`); shaders in `shaders/` are compiled to SPIR-V at
   build time and embedded in the executable.
-- `scenes/`: scene files. `tools/`: analysis scripts.
+- `scenes/`: scene files (`scenes/bench/`: benchmark scenes). `bench/`: benchmark suites.
+  `tools/`: benchmark runner and analysis scripts.
 - `tests/`: Catch2 tests. GPU tests are tagged `[gpu]`; tests that open a window are labelled
   `gui` in CTest (`ctest --preset conan-release -LE gui` skips them).
 

@@ -15,6 +15,7 @@ struct Collider {
     Mat<D> rotation; // box orientation: local-to-world rotation
     int rotated;     // 0 when rotation is the identity
     float friction;
+    int sticky; // 1: a fixture that holds the grid nodes inside it still (see collision.h)
 };
 
 template <int D>

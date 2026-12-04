@@ -17,6 +17,12 @@ per dimension. Unknown keys are errors, so a typo never goes unnoticed.
 | `elastic_drop_2d.toml`, `elastic_drop_3d.toml` | An elastic ball thrown onto the floor: bounces, energy loss at contact. |
 | `elastic_ramp_3d.toml` | An elastic block sliding down a ramp tilted 25° (rotated collider, friction). |
 | `neohookean_drop_2d.toml`, `neohookean_drop_3d.toml` | The elastic drop with a Neo-Hookean ball under explicit MLS-MPM. |
+| `bench/cantilever_2d.toml`, `bench/cantilever_3d.toml` | A beam clamped at one end sagging under gravity; a `tip` probe for comparison with beam theory. |
+| `bench/twisting_bar_3d.toml` | A clamped bar released spinning about its axis: torsional oscillation. |
+| `bench/two_balls_2d.toml`, `bench/two_balls_3d.toml` | Two balls colliding head-on without gravity or walls: momentum conservation. |
+
+The `bench/` scenes are the standard benchmarks; [bench/paper.toml](../bench/paper.toml)
+runs them as sweeps (see [docs/BENCHMARKS.md](../docs/BENCHMARKS.md)).
 
 ## Solvers and material models
 
@@ -55,8 +61,11 @@ description = "..."
 [simulation]
 dim = 3                        # 2 or 3
 cells = [64, 32, 32]           # grid cells per axis; domain = cells * dx, from the origin
+# domain = [2.0, 1.0, 1.0]     # or the domain size (m), a whole number of cells: keeps the
+                               #   domain fixed when a resolution sweep overrides dx
 dx = 0.03125                   # cell size (m)
-dt = 0.001                     # time step (s)
+dt = 0.001                     # time step (s); the cap when explicit_cfl is set
+explicit_cfl = 0.0             # mls: dt = min(dt, explicit_cfl * dx / c); 0 = use dt as given
 gravity = [0.0, -9.81, 0.0]    # default
 max_particles = 300000         # particle capacity, including emitted particles
 grid_mass_threshold = 0.0      # kg; 0 = 1e-5 of a cell full of water
@@ -97,6 +106,8 @@ radius = 0.1                   # sphere
 half_extents = [0.5, 0.05, 0.4]  # box
 rotation = [0.0, 0.0, -25.0]   # box, degrees: Euler angles, R = Rz * Ry * Rx (2D: one angle)
 friction = 0.2
+sticky = false                 # true: a clamp. Grid nodes inside are held still and particles
+                               #   inside are not pushed out (cantilevers, clamped bars)
 
 [[bodies]]                     # particles placed at the start
 shape = "ball"                 # ball | box
@@ -105,6 +116,7 @@ center = [0.5, 0.6, 0.5]
 radius = 0.15                  # ball
 half_extents = [0.1, 0.1, 0.1] # box
 velocity = [1.5, 0.0, 0.0]
+angular_velocity = [0.0, 0.0, 0.0]  # rad/s about `center` (2D: one number, counter-clockwise)
 particles_per_cell = 2         # along each axis
 jitter = 0.35                  # random offset, fraction of the particle spacing
 seed = 1
@@ -120,4 +132,9 @@ particles_per_cell = 2
 jitter = 0.1
 seed = 1
 enabled = true
+
+[[probes]]                     # mpm_run records the mean position of these particles
+name = "tip"                   #   as metrics.csv columns probe_tip_x, _y, _z
+center = [0.88, 0.4, 0.125]    # particles within `radius` of `center` at the start
+radius = 0.03
 ```

@@ -32,6 +32,7 @@ struct BodySpec {
     float radius = 0.0f;  // ball
     Float3 halfExtents{}; // box
     Float3 velocity{};
+    Float3 angularVelocity{}; // rad/s about the body's center; 2D uses the z component
     float particlesPerCell = 2.0f; // along each axis
     float jitter = 0.35f;          // fraction of the particle spacing
     uint32_t seed = 1;
@@ -57,6 +58,14 @@ struct WallsSpec {
     float friction = 0.2f;
 };
 
+// A set of particles tracked through the run: those within `radius` of `center` at the
+// start. mpm_run records their mean position (e.g. the tip of a cantilever).
+struct ProbeSpec {
+    std::string name;
+    Float3 center{};
+    float radius = 0.0f;
+};
+
 struct OutputSpec {
     double endTime = 1.0;              // s
     double metricsInterval = 1.0 / 60; // s; 0 writes metrics every step
@@ -66,12 +75,16 @@ struct OutputSpec {
 struct SceneDesc {
     std::string name;
     std::string description;
-    SimParams sim; // includes the solver type
+    SimParams sim; // includes the solver type; dt is the effective step (see explicitCfl)
+    // simulation.explicit_cfl: for explicit solvers, dt = min(dt, explicitCfl * dx / c) with c
+    // the fastest elastic wave speed. 0 leaves dt as given.
+    float explicitCfl = 0.0f;
     std::vector<MaterialSpec> materials;
     WallsSpec walls;
     std::vector<ColliderDesc> colliders;
     std::vector<BodySpec> bodies;
     std::vector<EmitterSpec> emitters;
+    std::vector<ProbeSpec> probes;
     OutputSpec output;
 
     // Problems that do not stop the scene from running (e.g. a time step above the
@@ -95,5 +108,8 @@ SceneDesc loadScene(const std::filesystem::path& path, const std::vector<std::st
 
 // Creates the simulation and adds the scene's materials, colliders, bodies and emitters.
 std::unique_ptr<Simulation> buildSimulation(const SceneDesc& scene);
+
+// Indices of the particles inside the probe's sphere in `snapshot` (call at the start).
+std::vector<int> probeParticles(const ProbeSpec& probe, const ParticleSnapshot& snapshot, int dim);
 
 } // namespace mpm::scene

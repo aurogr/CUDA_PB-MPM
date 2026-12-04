@@ -105,6 +105,7 @@ public:
         c.rotation = rotationFromEuler<D>(desc.rotation);
         c.rotated = desc.rotation[0] != 0.0f || desc.rotation[1] != 0.0f || desc.rotation[2] != 0.0f;
         c.friction = desc.friction;
+        c.sticky = desc.sticky ? 1 : 0;
         colliders_.push_back(desc);
         hostColliders_.push_back(c);
         deviceColliders_.allocate(hostColliders_.size());
@@ -130,7 +131,14 @@ public:
         const float mass = materials_.entries[batch.material].density * batch.volume;
         std::vector<Vec<D>> x(n);
         for (int i = 0; i < n; ++i) x[i] = toVec<D>(batch.positions[i]);
-        std::vector<Vec<D>> v(n, toVec<D>(batch.velocity));
+        std::vector<Vec<D>> v(n);
+        const Float3& w = batch.angularVelocity;
+        for (int i = 0; i < n; ++i) {
+            const Float3& p = batch.positions[i];
+            const float r[3] = {p[0] - batch.center[0], p[1] - batch.center[1], D == 3 ? p[2] - batch.center[2] : 0.0f};
+            const Float3 spin = {w[1] * r[2] - w[2] * r[1], w[2] * r[0] - w[0] * r[2], w[0] * r[1] - w[1] * r[0]};
+            v[i] = toVec<D>(Float3{batch.velocity[0] + spin[0], batch.velocity[1] + spin[1], batch.velocity[2] + spin[2]});
+        }
         std::vector<Mat<D>> zero(n), identity(n, Mat<D>::identity());
         std::vector<float> ones(n, 1.0f), masses(n, mass), volumes(n, batch.volume);
         std::vector<int32_t> material(n, batch.material);

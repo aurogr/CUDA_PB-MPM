@@ -1,0 +1,41 @@
+name = "two_balls_2d"
+description = "Two Neo-Hookean balls colliding head-on without gravity or walls: total momentum stays zero, kinetic energy goes into elastic energy and back."
+
+[simulation]
+dim = 2
+domain = [1.5, 0.75]
+dx = 0.015625           # 1 / 64 m
+dt = 0.002               # cap; MLS takes explicit_cfl * dx / c
+explicit_cfl = 0.5
+gravity = [0.0, 0.0]
+
+[solver]
+type = "mls"
+iterations = 8
+
+[output]
+end_time = 0.6
+metrics_interval = 0.002
+
+[[materials]]
+name = "rubber"
+model = "neo_hookean"
+density = 1000
+youngs_modulus = 1e5
+poisson_ratio = 0.3
+
+[[bodies]]
+shape = "ball"
+material = "rubber"
+center = [0.5, 0.375]
+radius = 0.15
+velocity = [1.5, 0.0]
+seed = 1
+
+[[bodies]]
+shape = "ball"
+material = "rubber"
+center = [1.0, 0.375]
+radius = 0.15
+velocity = [-1.5, 0.0]
+seed = 2

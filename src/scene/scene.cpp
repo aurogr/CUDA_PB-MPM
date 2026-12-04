@@ -229,16 +229,36 @@ MaterialModel parseModel(const std::string& s, const std::string& path)
     fail(path, "unknown model '" + s + "' (expected water, snow, elastic, fixed_corotated or neo_hookean)");
 }
 
-void parseSimulation(Reader& r, SimParams& sim)
+void parseSimulation(Reader& r, SceneDesc& scene)
 {
+    SimParams& sim = scene.sim;
     sim.dim = static_cast<int>(r.integer("dim", 3));
     if (sim.dim != 2 && sim.dim != 3) fail(r.where("dim"), "must be 2 or 3");
-    std::vector<int64_t> cells = r.integers("cells", sim.dim);
-    for (int i = 0; i < 3; ++i) sim.cells[i] = i < sim.dim ? static_cast<int>(cells[i]) : 0;
-    for (int i = 0; i < sim.dim; ++i)
-        if (sim.cells[i] < 4) fail(r.where("cells"), "need at least 4 cells per axis");
     sim.dx = static_cast<float>(r.number("dx"));
     if (sim.dx <= 0.0f) fail(r.where("dx"), "must be positive");
+    // The grid is given either in cells or as a domain size in metres; the latter keeps the
+    // domain fixed when a resolution sweep overrides dx.
+    if (r.has("cells") == r.has("domain")) fail(r.where("cells"), "give either cells or domain (not both)");
+    if (r.has("cells")) {
+        std::vector<int64_t> cells = r.integers("cells", sim.dim);
+        for (int i = 0; i < 3; ++i) sim.cells[i] = i < sim.dim ? static_cast<int>(cells[i]) : 0;
+    } else {
+        const Float3 domain = r.vec("domain", sim.dim);
+        for (int i = 0; i < 3; ++i) {
+            if (i >= sim.dim) {
+                sim.cells[i] = 0;
+                continue;
+            }
+            const double n = domain[i] / sim.dx;
+            sim.cells[i] = static_cast<int>(std::lround(n));
+            if (std::fabs(n - sim.cells[i]) > 1e-3)
+                fail(r.where("domain"), "must be a whole number of cells (dx = " + std::to_string(sim.dx) + ")");
+        }
+    }
+    for (int i = 0; i < sim.dim; ++i)
+        if (sim.cells[i] < 4) fail(r.where(r.has("cells") ? "cells" : "domain"), "need at least 4 cells per axis");
+    scene.explicitCfl = static_cast<float>(r.number("explicit_cfl", 0.0));
+    if (scene.explicitCfl < 0.0f) fail(r.where("explicit_cfl"), "must be >= 0");
     sim.dt = static_cast<float>(r.number("dt", 1e-3));
     if (sim.dt <= 0.0f) fail(r.where("dt"), "must be positive");
     Float3 g = r.vec("gravity", sim.dim, sim.dim == 2 ? Float3{0, -9.81f, 0} : Float3{0, -9.81f, 0});
@@ -314,6 +334,7 @@ ColliderDesc parseCollider(Reader& r, int dim)
     const std::string shape = r.string("shape");
     c.center = r.vec("center", dim);
     c.friction = static_cast<float>(r.number("friction", c.friction));
+    c.sticky = r.boolean("sticky", false);
     if (shape == "sphere") {
         c.shape = ColliderDesc::Shape::Sphere;
         c.radius = static_cast<float>(r.number("radius"));
@@ -350,6 +371,11 @@ BodySpec parseBody(Reader& r, int dim)
         fail(r.where("shape"), "unknown shape '" + shape + "' (expected ball or box)");
     }
     b.velocity = r.vec("velocity", dim, Float3{});
+    // rad/s: a vector in 3D, the z component (counter-clockwise) in 2D.
+    if (dim == 2)
+        b.angularVelocity = {0.0f, 0.0f, static_cast<float>(r.number("angular_velocity", 0.0))};
+    else
+        b.angularVelocity = r.vec("angular_velocity", 3, Float3{});
     b.particlesPerCell = static_cast<float>(r.number("particles_per_cell", b.particlesPerCell));
     b.jitter = static_cast<float>(r.number("jitter", b.jitter));
     b.seed = static_cast<uint32_t>(r.integer("seed", b.seed));
@@ -374,6 +400,17 @@ EmitterSpec parseEmitter(Reader& r, int dim)
     if (e.particlesPerCell <= 0.0f) fail(r.where("particles_per_cell"), "must be positive");
     r.finish();
     return e;
+}
+
+ProbeSpec parseProbe(Reader& r, int dim)
+{
+    ProbeSpec p;
+    p.name = r.string("name");
+    p.center = r.vec("center", dim);
+    p.radius = static_cast<float>(r.number("radius"));
+    if (p.radius <= 0.0f) fail(r.where("radius"), "must be positive");
+    r.finish();
+    return p;
 }
 
 template <typename T, typename F>
@@ -423,7 +460,7 @@ SceneDesc parseScene(std::string_view text, const std::vector<std::string>& over
     const toml::table* sim = r.table("simulation");
     if (!sim) fail("simulation", "missing [simulation] table");
     Reader simReader(*sim, "simulation");
-    parseSimulation(simReader, scene.sim);
+    parseSimulation(simReader, scene);
     const int dim = scene.sim.dim;
 
     if (const toml::table* t = r.table("solver")) {
@@ -442,7 +479,13 @@ SceneDesc parseScene(std::string_view text, const std::vector<std::string>& over
     scene.colliders = parseArray<ColliderDesc>(r, "colliders", [dim](Reader& c) { return parseCollider(c, dim); });
     scene.bodies = parseArray<BodySpec>(r, "bodies", [dim](Reader& b) { return parseBody(b, dim); });
     scene.emitters = parseArray<EmitterSpec>(r, "emitters", [dim](Reader& e) { return parseEmitter(e, dim); });
+    scene.probes = parseArray<ProbeSpec>(r, "probes", [dim](Reader& p) { return parseProbe(p, dim); });
     r.finish();
+    {
+        std::set<std::string> probeNames;
+        for (const ProbeSpec& p : scene.probes)
+            if (!probeNames.insert(p.name).second) fail("probes", "duplicate name '" + p.name + "'");
+    }
 
     if (scene.materials.empty()) fail("materials", "at least one [[materials]] entry is required");
     if (static_cast<int>(scene.materials.size()) > kMaxMaterials)
@@ -463,6 +506,8 @@ SceneDesc parseScene(std::string_view text, const std::vector<std::string>& over
         // a cell per step.
         float speed = 0.0f;
         for (const MaterialSpec& m : scene.materials) speed = std::max(speed, elasticWaveSpeed(m.params));
+        // simulation.explicit_cfl: dt becomes the largest step it allows, dt being the cap.
+        if (scene.explicitCfl > 0.0f) scene.sim.dt = std::min(scene.sim.dt, scene.explicitCfl * scene.sim.dx / speed);
         const float limit = kExplicitCfl * scene.sim.dx / speed;
         if (scene.sim.dt > limit) {
             std::ostringstream w;
@@ -527,6 +572,8 @@ std::unique_ptr<Simulation> buildSimulation(const SceneDesc& scene)
         ParticleBatch batch;
         batch.material = scene.materialIndex(b.material);
         batch.velocity = b.velocity;
+        batch.angularVelocity = b.angularVelocity;
+        batch.center = b.center;
         batch.volume = std::pow(spacing, static_cast<float>(dim));
         batch.positions = b.shape == BodySpec::Shape::Ball
                               ? sampleBall(dim, b.center, b.radius, spacing, b.jitter, b.seed)
@@ -548,6 +595,21 @@ std::unique_ptr<Simulation> buildSimulation(const SceneDesc& scene)
         sim->addEmitter(d);
     }
     return sim;
+}
+
+std::vector<int> probeParticles(const ProbeSpec& probe, const ParticleSnapshot& snapshot, int dim)
+{
+    std::vector<int> indices;
+    const float r2 = probe.radius * probe.radius;
+    for (size_t i = 0; i < snapshot.x.size(); ++i) {
+        float d2 = 0.0f;
+        for (int a = 0; a < dim; ++a) {
+            const float d = snapshot.x[i][a] - probe.center[a];
+            d2 += d * d;
+        }
+        if (d2 <= r2) indices.push_back(static_cast<int>(i));
+    }
+    return indices;
 }
 
 } // namespace mpm::scene
