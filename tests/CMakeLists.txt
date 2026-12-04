@@ -7,6 +7,7 @@ add_executable(mpm_tests
     test_legacy_scenes.cpp
     test_math.cpp
     test_mls.cpp
+    test_particle_sort.cpp
     test_runs.cpp
     test_scene.cpp
 )

@@ -16,24 +16,52 @@ struct FixedGrid {
     float valueScale;
 };
 
-__device__ inline void atomicAddFixed(long long* target, float value, float scale)
+constexpr unsigned kFullMask = 0xffffffffu;
+
+// Sums v over the lanes [lane, segmentEnd) of the warp; the segment's first lane ends up
+// with the segment total. Every lane must call it (shuffles are warp-wide).
+template <typename T>
+__device__ inline T segmentedSum(T v, int lane, int segmentEnd)
 {
-    long long v = llrintf(value * scale);
-    atomicAdd(reinterpret_cast<unsigned long long*>(target), static_cast<unsigned long long>(v));
+#pragma unroll
+    for (int offset = 1; offset < 32; offset <<= 1) {
+        const T other = __shfl_down_sync(kFullMask, v, offset);
+        if (lane + offset < segmentEnd) v += other;
+    }
+    return v;
 }
 
+// P2G. Lanes of a warp whose particles share a stencil base node write the same 3^D nodes;
+// when particles are sorted by cell (particleSort.h) such runs are common, and the lanes
+// first sum their contributions with warp shuffles so that only the first lane of each run
+// issues the atomics. Unsorted warps (no run longer than one lane) take the direct path.
+// In deterministic mode each contribution is converted to fixed point before the sum, so
+// integer addition keeps the result exact and order independent.
 template <int D, bool Fixed>
 __global__ void scatterKernel(ParticleView<D> p, const Vec<D>* a, const Mat<D>* A, GridView<D> g, FixedGrid fg)
 {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= p.count) return;
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    const int lane = threadIdx.x & 31;
+    const bool active = i < p.count;
+    // Whole warps past the end leave together, so the shuffles below see full warps.
+    if (__all_sync(kFullMask, !active)) return;
 
-    const Vec<D> x = p.x[i];
-    const Vec<D> ap = a[i];
-    const Mat<D> Ap = A[i];
-    const float m = p.mass[i];
+    const int src = active ? i : p.count - 1;
+    const Vec<D> x = p.x[src];
+    const Vec<D> ap = a[src];
+    const Mat<D> Ap = A[src];
+    const float m = active ? p.mass[src] : 0.0f;
     const float invDx = 1.0f / g.dx;
     const QuadraticWeights<D> wq(x * invDx);
+
+    // Runs of lanes with the same base node. Inactive lanes get keys of their own.
+    const int key = active ? g.index(wq.base) : -1 - lane;
+    const int previous = __shfl_up_sync(kFullMask, key, 1);
+    const bool head = lane == 0 || previous != key;
+    const unsigned heads = __ballot_sync(kFullMask, head);
+    const unsigned later = lane == 31 ? 0u : heads & (kFullMask << (lane + 1));
+    const int segmentEnd = later ? __ffs(later) - 1 : 32;
+    const bool reduce = heads != kFullMask; // some run is longer than one lane
 
 #pragma unroll
     for (int k = 0; k < kStencilSize<D>; ++k) {
@@ -48,12 +76,30 @@ __global__ void scatterKernel(ParticleView<D> p, const Vec<D>* a, const Mat<D>* 
         const float wm = wq.weight(o) * m;
         const Vec<D> contribution = (ap + Ap * offset) * wm;
         if constexpr (Fixed) {
-            atomicAddFixed(&fg.data[idx], wm, fg.massScale);
-            for (int c = 0; c < D; ++c)
-                atomicAddFixed(&fg.data[(1 + c) * g.nodeCount + idx], contribution[c], fg.valueScale);
+            long long vm = llrintf(wm * fg.massScale);
+            long long vc[D];
+            for (int c = 0; c < D; ++c) vc[c] = llrintf(contribution[c] * fg.valueScale);
+            if (reduce) {
+                vm = segmentedSum(vm, lane, segmentEnd);
+                for (int c = 0; c < D; ++c) vc[c] = segmentedSum(vc[c], lane, segmentEnd);
+            }
+            if (active && head) {
+                atomicAdd(reinterpret_cast<unsigned long long*>(&fg.data[idx]), static_cast<unsigned long long>(vm));
+                for (int c = 0; c < D; ++c)
+                    atomicAdd(reinterpret_cast<unsigned long long*>(&fg.data[(1 + c) * g.nodeCount + idx]),
+                              static_cast<unsigned long long>(vc[c]));
+            }
         } else {
-            atomicAdd(&g.mass[idx], wm);
-            for (int c = 0; c < D; ++c) atomicAdd(&g.momentum[idx].c[c], contribution[c]);
+            float vm = wm;
+            Vec<D> vc = contribution;
+            if (reduce) {
+                vm = segmentedSum(vm, lane, segmentEnd);
+                for (int c = 0; c < D; ++c) vc[c] = segmentedSum(vc[c], lane, segmentEnd);
+            }
+            if (active && head) {
+                atomicAdd(&g.mass[idx], vm);
+                for (int c = 0; c < D; ++c) atomicAdd(&g.momentum[idx].c[c], vc[c]);
+            }
         }
     }
 }

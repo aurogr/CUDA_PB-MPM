@@ -70,6 +70,8 @@ gravity = [0.0, -9.81, 0.0]    # default
 max_particles = 300000         # particle capacity, including emitted particles
 grid_mass_threshold = 0.0      # kg; 0 = 1e-5 of a cell full of water
 deterministic = false          # bitwise reproducible runs (fixed-point P2G, ~10% slower)
+sort_interval = 8              # reorder particles by grid cell every N steps (0 = never);
+                               #   a speed setting only: results do not depend on it
 
 [solver]
 type = "pbmpm"                 # pbmpm | mls (explicit MLS-MPM)

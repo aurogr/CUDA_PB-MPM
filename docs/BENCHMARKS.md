@@ -64,7 +64,7 @@ All of these are documented in [scenes/README.md](../scenes/README.md).
   about 14% too soft and about 8% too slow.
 - The 2e6 Pa case deflects 20% of its length, beyond small-deflection theory. Its 1.5 s run
   covers too few oscillations to measure a period.
-- Explicit cost per simulated second grows as √E (5.6× for 25× E), because dt ∝ dx / c.
+- Explicit cost per simulated second grows as √E (5.7× for 25× E), because dt ∝ dx / c.
 
 **Resolution sweep** (`cantilever_resolution`):
 - At dx = 1/96 the error falls to +2.6% (3D) and +3.9% (2D). Convergence is not monotone
@@ -77,7 +77,7 @@ All of these are documented in [scenes/README.md](../scenes/README.md).
 
 - **At dt = 0.25 ms**, tip deflection halves each time the iteration count doubles:
   152 → 81 → 41 → 20 → 10 mm for 2 → 32 iterations. Effective stiffness therefore grows
-  linearly with iterations, and cost grows with it: 0.42 → 6.0 ms per step.
+  linearly with iterations, and cost grows with it: 0.25 → 3.9 ms per step.
 - **At dt = 1 ms**, 2 and 4 iterations let the beam collapse to the floor (427 mm), and 8–32
   iterations stay at about 150 mm.
 - At 4× the time step the same constraints are 3.7× (8 iterations) to 15× (32 iterations) softer.
@@ -97,22 +97,30 @@ XPB-MPM formulation is meant to remove (docs/SOLVERS.md).
 ### Cost and scaling
 
 `scaling`: two balls in 3D, dt = 0.25 ms for both solvers, no per-step synchronisation.
+Particles are sorted by cell every 8 steps (the default).
 
-| Particles | MLS-MPM (ms/step) | MLS deterministic | PB-MPM, 8 it |
-|---|---|---|---|
-| 7.5k | 0.096 | 0.093 | 0.90 |
-| 59k | 0.49 | 0.53 | 4.7 |
-| 200k | 1.93 | 2.43 | 23.2 |
-| 474k | 9.5 | 10.0 | 62.5 |
+| Particles | MLS-MPM (ms/step) | MLS deterministic | PB-MPM, 8 it | MLS before sorting | PB before sorting |
+|---|---|---|---|---|---|
+| 7.5k | 0.12 | 0.11 | 0.59 | 0.096 | 0.90 |
+| 59k | 0.25 | 0.33 | 1.6 | 0.49 | 4.7 |
+| 200k | 0.57 | 1.10 | 12.7 | 1.93 | 23.2 |
+| 474k | 2.17 | 4.68 | 38.2 | 9.5 | 62.5 |
 
-- Below about 10k particles, steps are bound by kernel-launch overhead.
-- Deterministic transfers cost 5–25%.
-- A PB-MPM iteration costs about the same as a whole MLS-MPM step, because each iteration does
-  a full P2G/G2P round trip.
+- Sorting with the warp-reduced P2G makes MLS-MPM 2–4.4× faster above 50k particles, and
+  PB-MPM 1.6–2.9× faster.
+- Below about 10k particles, steps are bound by kernel-launch overhead, and sorting does not
+  pay off.
+- Deterministic mode now costs up to 2.2×. Its 64-bit integer shuffles and atomics gain less
+  from the reduction than float ones; before sorting it cost only 5–25%.
+- The suite's other cases got faster too: for example the 3D cantilever at dx = 1/96 went from
+  0.58 to 0.23 ms per step, and the PB-MPM cantilever with 8 iterations from 1.55 to 0.81 ms.
+- Results did not change: tip deflections, periods, energies and momenta agree with the
+  unsorted runs to 5–6 digits. Deterministic runs are bit-identical for any sort interval
+  (`tests/test_particle_sort.cpp`).
 
-## Profile
+## Profile and the P2G optimisation
 
-Nsight Systems, 200k particles, 100 steps (`nsys profile --trace=cuda`):
+Nsight Systems, 200k particles, 100 steps (`nsys profile --trace=cuda`), before the optimisation:
 
 | Kernel | MLS-MPM | PB-MPM (8 it) |
 |---|---|---|
@@ -121,20 +129,35 @@ Nsight Systems, 200k particles, 100 steps (`nsys profile --trace=cuda`):
 | Material (stress / constraints) | 4% | 5% |
 | Integrate, grid update, other | 7% | 3% |
 
-P2G dominates both solvers, and its share grows with particle count: MLS goes from 1.9 to
-9.5 ms per step for 2.4× the particles. The likely cause is atomic contention and scattered
-writes: particles are in creation order, so neighbouring threads hit unrelated grid nodes,
-and nearby particles collide on the same nodes from different warps. Nsight Compute
-confirmation is pending. It needs access to the GPU performance counters, which on Windows is
-enabled in the NVIDIA Control Panel (Developer > Manage GPU Performance Counters) and needs
-admin rights.
+P2G dominated both solvers, and its share grew with particle count: MLS went from 1.9 to 9.5 ms
+per step for 2.4× the particles. Particles were in creation order, so the threads of a warp
+wrote unrelated grid nodes.
 
-**Recommended next optimisation:** sort particles by cell (a radix sort of cell keys every
-few steps), then accumulate P2G per warp or block in shared memory before the global atomics.
-That is the standard fix for this profile and it benefits every solver, because they all share
-`GridTransfer`.
+**What changed:**
+- **Sorting** (`core/particleSort.{h,cu}`). Every `simulation.sort_interval` steps (default 8),
+  particles are sorted by their stencil base node with a CUB radix sort, and every particle
+  array is permuted. Intervals from 4 to 32 steps performed the same (about 2.2–2.4 ms per
+  step at 474k particles). Sorting every step costs about 1 ms more at 474k particles.
+- **Warp-reduced P2G** (`scatterKernel` in `gridTransfer.cu`). Lanes whose particles share a
+  base node write the same 3^D nodes. They sum their contributions with warp shuffles, and
+  only the first lane of each run issues the atomics. Warps with no shared nodes skip the
+  shuffles. In deterministic mode the contributions are converted to fixed point first, so
+  the integer sums stay exact and independent of the order of the particles.
+- **Particle order:** each particle carries its creation index (`Particles::id`), and
+  `Simulation::download` returns particles in that order, so probes, snapshots and PLY files
+  are unaffected (docs/CONVENTIONS.md).
 
-Two things to handle when doing it:
-- Probes must follow a stable particle id rather than an array index.
-- Deterministic mode must stay bitwise reproducible, which it does if the fixed-point
-  accumulation is kept.
+After the change (PB-MPM, 200k particles, sorted every 16 steps):
+- P2G takes 0.70 ms per call instead of 2.4, and is now 60% of GPU time.
+- The constraint projection is 18%, G2P 11%, and the sort itself under 1%.
+
+Nsight Compute could confirm what limits P2G now (atomics or memory). On Windows it needs access
+to the GPU performance counters, which is enabled with admin rights in the NVIDIA Control Panel
+(Developer > Manage GPU Performance Counters).
+
+**Further options, if P2G is still the bottleneck:**
+- Accumulate in shared memory per block tile before the global atomics.
+- Use Morton order instead of row order for better cache locality.
+- Make the deterministic path cheaper, for example by reducing in float and converting each
+  run's sum to fixed point once. This keeps results reproducible but changes them at rounding
+  level relative to the order-independent integer path.

@@ -31,6 +31,7 @@ Rules that the 2D/3D refactor and every solver should follow. If a change needs 
 - Canonical state that every solver reads and writes: position `x`, velocity `v`, affine matrix `C` (APIC/MLS), deformation gradient `F`, material id, and material-specific auxiliary state (e.g. `Fp` for snow, `J` for water).
 - Scenes always specify initial **velocity**. Solvers that work in displacement form (PB-MPM, XPB-MPM) convert internally (`Δx = v * dt`) and convert back at the end of a step.
 - Storage is structure-of-arrays, one set of arrays for all particles. Material-specific behaviour is chosen by material id plus a per-material parameter table, not by separate particle systems.
+- Particle order on the device is not stable: the arrays are re-sorted by grid cell every `sort_interval` steps (`core/particleSort.h`), so a particle's array index changes. Its creation index is `Particles::id`. `Simulation::download` returns particles in creation order, so snapshots, probes and PLY files keep one order for the whole run. Device code must not keep particle indices across steps. Per-particle scratch buffers that solvers keep from one step to the next would have to be permuted too; today's solvers rebuild theirs every step.
 
 ## Materials and solvers
 

@@ -4,10 +4,12 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <type_traits>
 #include <vector>
 
 #include "core/colliders.h"
 #include "core/cudaCheck.h"
+#include "core/particleSort.h"
 #include "core/simulation.h"
 #include "core/solvers/mls/mls.h"
 #include "core/solvers/pbmpm/pbmpm.h"
@@ -142,6 +144,8 @@ public:
         std::vector<Mat<D>> zero(n), identity(n, Mat<D>::identity());
         std::vector<float> ones(n, 1.0f), masses(n, mass), volumes(n, batch.volume);
         std::vector<int32_t> material(n, batch.material);
+        std::vector<int32_t> ids(n);
+        for (int i = 0; i < n; ++i) ids[i] = offset + i;
 
         particles_.x.upload(x.data(), n, offset);
         particles_.v.upload(v.data(), n, offset);
@@ -152,21 +156,34 @@ public:
         particles_.mass.upload(masses.data(), n, offset);
         particles_.volume0.upload(volumes.data(), n, offset);
         particles_.material.upload(material.data(), n, offset);
+        particles_.id.upload(ids.data(), n, offset);
         particles_.count += n;
         return n;
     }
 
     int particleCount() const override { return particles_.count; }
 
+    // Particles come back in creation order, whatever order sorting left them in.
     void download(ParticleSnapshot& out, SnapshotFields fields) const override
     {
         const size_t n = particles_.count;
+        std::vector<int32_t> ids(n);
+        particles_.id.download(ids.data(), n);
+        auto toCreationOrder = [&](auto& v) {
+            std::remove_reference_t<decltype(v)> sorted(v.size());
+            for (size_t i = 0; i < n; ++i) sorted[ids[i]] = v[i];
+            v.swap(sorted);
+        };
         downloadVec(particles_.x, out.x);
         downloadVec(particles_.v, out.v);
         out.mass.resize(n);
         particles_.mass.download(out.mass.data(), n);
         out.material.resize(n);
         particles_.material.download(out.material.data(), n);
+        toCreationOrder(out.x);
+        toCreationOrder(out.v);
+        toCreationOrder(out.mass);
+        toCreationOrder(out.material);
         if (fields == SnapshotFields::Kinematics) {
             out.F.clear();
             out.Fp.clear();
@@ -177,6 +194,9 @@ public:
         downloadMat(particles_.Fp, out.Fp);
         out.J.resize(n);
         particles_.J.download(out.J.data(), n);
+        toCreationOrder(out.F);
+        toCreationOrder(out.Fp);
+        toCreationOrder(out.J);
     }
 
     void synchronize() const override { CUDA_CHECK(cudaDeviceSynchronize()); }
@@ -200,6 +220,8 @@ protected:
     void advance() override
     {
         ColliderSet<D> set{deviceColliders_.data(), static_cast<int>(hostColliders_.size())};
+        // Every sortInterval steps (emitted particles arrive unsorted, at the end).
+        if (params_.sortInterval > 0 && sortCounter_++ % params_.sortInterval == 0) sorter_.sort(particles_, params_);
         solver_->step(particles_, materials_, set, params_);
     }
 
@@ -222,6 +244,8 @@ private:
 
     Particles<D> particles_;
     std::unique_ptr<Solver<D>> solver_;
+    ParticleSorter<D> sorter_;
+    int64_t sortCounter_ = 0;
     std::vector<Collider<D>> hostColliders_;
     DeviceBuffer<Collider<D>> deviceColliders_;
     bool warnedCapacity_ = false;

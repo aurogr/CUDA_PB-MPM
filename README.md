@@ -16,8 +16,8 @@ The solver is templated on the dimension and both 2D and 3D are built into the s
 with a Conan + CMake build. Scenes are TOML files that run headless (with metrics for
 comparisons) or in the viewer. PB-MPM and explicit MLS-MPM share the material and grid code;
 an interactive Vulkan + ImGui viewer reads particles straight from CUDA, and a benchmark suite
-measures accuracy (against beam theory), conservation and cost. Next: P2G performance, then
-implicit MPM and XPB-MPM.
+measures accuracy (against beam theory), conservation and cost. Particles are sorted by cell for
+a warp-reduced P2G. Next: implicit MPM and XPB-MPM.
 
 ## Building
 

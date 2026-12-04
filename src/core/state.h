@@ -24,6 +24,9 @@ struct Particles {
     DeviceBuffer<float> mass;     // kg
     DeviceBuffer<float> volume0;  // initial volume
     DeviceBuffer<int32_t> material;
+    // Creation index (0, 1, ... in the order particles were added). Sorting permutes the
+    // arrays; id keeps track of which particle is which.
+    DeviceBuffer<int32_t> id;
 
     void allocate(int cap)
     {
@@ -38,6 +41,7 @@ struct Particles {
         mass.allocate(cap);
         volume0.allocate(cap);
         material.allocate(cap);
+        id.allocate(cap);
     }
 };
 

@@ -32,7 +32,7 @@ target_compile_options(mpm_options INTERFACE
     $<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/W4 /wd4324 /permissive- /Zc:__cplusplus /utf-8>
     $<$<COMPILE_LANG_AND_ID:CXX,GNU,Clang>:-Wall -Wextra>
     $<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr>
-    $<$<AND:$<COMPILE_LANGUAGE:CUDA>,$<CXX_COMPILER_ID:MSVC>>:-Xcompiler=/Zc:__cplusplus,/utf-8,/wd4324>
+    $<$<AND:$<COMPILE_LANGUAGE:CUDA>,$<CXX_COMPILER_ID:MSVC>>:-Xcompiler=/Zc:__cplusplus,/Zc:preprocessor,/utf-8,/wd4324>
     $<$<AND:$<COMPILE_LANGUAGE:CUDA>,$<CONFIG:Debug>>:-lineinfo>
 )
 if(MPM_WARNINGS_AS_ERRORS)

@@ -103,6 +103,10 @@ struct SimParams {
     bool deterministic = false;
     // Time each solver phase with CUDA events (adds a synchronisation per step).
     bool profile = false;
+    // Reorder particles by grid cell every this many steps (0: never). Sorted particles make
+    // P2G much cheaper (fewer, less contended atomics); results do not depend on it, bit for
+    // bit in deterministic mode.
+    int sortInterval = 8;
 };
 
 } // namespace mpm

@@ -267,6 +267,8 @@ void parseSimulation(Reader& r, SceneDesc& scene)
     if (sim.maxParticles <= 0) fail(r.where("max_particles"), "must be positive");
     sim.gridMassThreshold = static_cast<float>(r.number("grid_mass_threshold", 0.0));
     sim.deterministic = r.boolean("deterministic", false);
+    sim.sortInterval = static_cast<int>(r.integer("sort_interval", sim.sortInterval));
+    if (sim.sortInterval < 0) fail(r.where("sort_interval"), "must be >= 0 (0 disables sorting)");
     r.finish();
 }
 

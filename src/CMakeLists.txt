@@ -3,6 +3,7 @@ add_library(mpm_core STATIC
     core/device.cpp
     core/sampling.cpp
     core/simulation.cpp
+    core/particleSort.cu
     core/simulationImpl.cu
     core/solvers/gridTransfer.cu
     core/solvers/profiler.cpp
@@ -26,6 +27,7 @@ target_sources(mpm_core PUBLIC
         core/interpolation.h
         core/math.h
         core/params.h
+        core/particleSort.h
         core/sampling.h
         core/simulation.h
         core/solvers/collision.h
