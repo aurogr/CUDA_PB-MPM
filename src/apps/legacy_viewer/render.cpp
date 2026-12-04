@@ -21,6 +21,8 @@ mpm::MaterialPalette paletteFor(const mpm::Simulation& sim)
         case mpm::MaterialModel::Water: palette[i] = rgba(51, 153, 255); break;
         case mpm::MaterialModel::Snow: palette[i] = rgba(230, 230, 230); break;
         case mpm::MaterialModel::Elastic: palette[i] = rgba(204, 51, 51); break;
+        case mpm::MaterialModel::FixedCorotated: palette[i] = rgba(230, 140, 40); break;
+        case mpm::MaterialModel::NeoHookean: palette[i] = rgba(150, 90, 220); break;
         }
     }
     return palette;

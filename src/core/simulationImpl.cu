@@ -8,8 +8,9 @@
 
 #include "core/colliders.h"
 #include "core/cudaCheck.h"
-#include "core/pbmpm.h"
 #include "core/simulation.h"
+#include "core/solvers/mls/mls.h"
+#include "core/solvers/pbmpm/pbmpm.h"
 #include "core/state.h"
 
 namespace mpm {
@@ -88,7 +89,7 @@ public:
     explicit SimulationImpl(const SimParams& params) : Simulation(params)
     {
         particles_.allocate(params.maxParticles);
-        solver_.initialize(params);
+        solver_ = makeSolver<D>(params);
     }
 
     void addCollider(const ColliderDesc& desc) override
@@ -156,21 +157,20 @@ public:
         particles_.material.download(out.material.data(), n);
         if (fields == SnapshotFields::Kinematics) {
             out.F.clear();
+            out.Fp.clear();
             out.J.clear();
             return;
         }
-        std::vector<Mat<D>> f(n);
-        particles_.F.download(f.data(), n);
-        out.F.resize(n);
-        for (size_t i = 0; i < n; ++i) out.F[i] = toArray9(f[i]);
+        downloadMat(particles_.F, out.F);
+        downloadMat(particles_.Fp, out.Fp);
         out.J.resize(n);
         particles_.J.download(out.J.data(), n);
     }
 
     void synchronize() const override { CUDA_CHECK(cudaDeviceSynchronize()); }
 
-    PhaseTimings timings() const override { return solver_.profiler.totals; }
-    void resetTimings() override { solver_.profiler.totals = PhaseTimings{}; }
+    PhaseTimings timings() const override { return solver_->profiler.totals; }
+    void resetTimings() override { solver_->profiler.totals = PhaseTimings{}; }
 
     int writeRenderPoints(float* deviceXyzw, uint32_t* deviceRgba, const MaterialPalette& palette) const override
     {
@@ -186,7 +186,7 @@ protected:
     void advance() override
     {
         ColliderSet<D> set{deviceColliders_.data(), static_cast<int>(hostColliders_.size())};
-        solver_.step(particles_, materials_, set, params_);
+        solver_->step(particles_, materials_, set, params_);
     }
 
 private:
@@ -198,14 +198,35 @@ private:
         for (size_t i = 0; i < tmp.size(); ++i) out[i] = toFloat3(tmp[i]);
     }
 
+    void downloadMat(const DeviceBuffer<Mat<D>>& buffer, std::vector<std::array<float, 9>>& out) const
+    {
+        std::vector<Mat<D>> tmp(particles_.count);
+        buffer.download(tmp.data(), tmp.size());
+        out.resize(tmp.size());
+        for (size_t i = 0; i < tmp.size(); ++i) out[i] = toArray9(tmp[i]);
+    }
+
     Particles<D> particles_;
-    PbmpmSolver<D> solver_;
+    std::unique_ptr<Solver<D>> solver_;
     std::vector<Collider<D>> hostColliders_;
     DeviceBuffer<Collider<D>> deviceColliders_;
     bool warnedCapacity_ = false;
 };
 
 } // namespace
+
+template <int D>
+std::unique_ptr<Solver<D>> makeSolver(const SimParams& params)
+{
+    switch (params.solver) {
+    case SolverType::Mls: return std::make_unique<MlsSolver<D>>(params);
+    case SolverType::Pbmpm: break;
+    }
+    return std::make_unique<PbmpmSolver<D>>(params);
+}
+
+template std::unique_ptr<Solver<2>> makeSolver<2>(const SimParams&);
+template std::unique_ptr<Solver<3>> makeSolver<3>(const SimParams&);
 
 std::unique_ptr<Simulation> Simulation::create(const SimParams& params)
 {

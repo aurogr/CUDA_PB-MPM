@@ -66,14 +66,17 @@ struct OutputSpec {
 struct SceneDesc {
     std::string name;
     std::string description;
-    SimParams sim;
-    std::string solver = "pbmpm";
+    SimParams sim; // includes the solver type
     std::vector<MaterialSpec> materials;
     WallsSpec walls;
     std::vector<ColliderDesc> colliders;
     std::vector<BodySpec> bodies;
     std::vector<EmitterSpec> emitters;
     OutputSpec output;
+
+    // Problems that do not stop the scene from running (e.g. a time step above the
+    // stability limit of an explicit solver).
+    std::vector<std::string> warnings;
 
     // The scene as TOML after overrides were applied.
     std::string resolvedToml;

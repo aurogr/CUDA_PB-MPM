@@ -32,6 +32,13 @@ Rules that the 2D/3D refactor and every solver should follow. If a change needs 
 - Scenes always specify initial **velocity**. Solvers that work in displacement form (PB-MPM, XPB-MPM) convert internally (`Δx = v * dt`) and convert back at the end of a step.
 - Storage is structure-of-arrays, one set of arrays for all particles. Material-specific behaviour is chosen by material id plus a per-material parameter table, not by separate particle systems.
 
+## Materials and solvers
+
+- Materials are described physically (density, Young's modulus, Poisson's ratio, bulk modulus, plasticity limits), independent of the solver. Solver-specific knobs (PB-MPM relaxation, elasticity ratio) are kept separate and named as such.
+- Each solver declares which material models it implements (`solverSupports`). A scene that combines a solver with a model it does not implement is an error at load time, never a silent fallback.
+- Shared constitutive code (`core/constitutive/`) has no solver knowledge. Solver-specific material code lives with its solver. See [SOLVERS.md](SOLVERS.md).
+- 2D elasticity is plane strain.
+
 ## Matrices
 
 - Row-major storage, `mIJ` = row I, column J. Vectors are columns, so `M * v` is the usual product.
@@ -41,6 +48,7 @@ Rules that the 2D/3D refactor and every solver should follow. If a change needs 
 ## Time stepping
 
 - The simulation advances by a fixed `dt` (or a CFL-limited `dt` when the scene asks for it). It never reads the wall clock.
+- Explicit solvers are stable only for `dt` below roughly `dx / c`, where `c` is the fastest elastic wave speed. Scenes above that limit load with a warning, which `mpm_run` records in the manifest.
 - Real-time pacing (accumulators, max substeps per frame) belongs to the viewer only, so a headless run with the same scene and seed gives the same sequence of steps.
 
 ## Reproducibility

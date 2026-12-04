@@ -54,7 +54,7 @@ TEST_CASE("Minimal scene uses defaults", "[scene]")
     CHECK(s.sim.cells[1] == 16);
     CHECK_THAT(s.sim.dx, WithinAbs(0.1, 1e-7));
     CHECK_THAT(s.sim.gravity[1], WithinAbs(-9.81, 1e-6));
-    CHECK(s.solver == "pbmpm");
+    CHECK(s.sim.solver == mpm::SolverType::Pbmpm);
     CHECK(s.sim.deterministic == false);
     REQUIRE(s.materials.size() == 1);
     CHECK(s.materials[0].params.model == mpm::MaterialModel::Elastic);
@@ -96,7 +96,7 @@ TEST_CASE("Scene errors name the offending key", "[scene]")
     CHECK_THAT(parseError(kMinimal, {"bodies.0.center=[1.0]"}), ContainsSubstring("bodies[0].center"));
     CHECK_THAT(parseError(kMinimal, {"bodies.0.material=steel"}), ContainsSubstring("unknown material 'steel'"));
     CHECK_THAT(parseError(kMinimal, {"materials.0.model=lava"}), ContainsSubstring("unknown model 'lava'"));
-    CHECK_THAT(parseError(kMinimal, {"solver.type=flip"}), ContainsSubstring("unsupported solver"));
+    CHECK_THAT(parseError(kMinimal, {"solver.type=flip"}), ContainsSubstring("unknown solver"));
     CHECK_THAT(parseError(kMinimal, {"simulation.dim=4"}), ContainsSubstring("simulation.dim"));
     CHECK_THAT(parseError(kMinimal, {"bodies.5.radius=1"}), ContainsSubstring("index out of range"));
     CHECK_THAT(parseError(kMinimal, {"novalue"}), ContainsSubstring("expected key=value"));

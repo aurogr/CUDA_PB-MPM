@@ -5,15 +5,43 @@
 #include <limits>
 #include <stdexcept>
 
-namespace mpm::io {
+#include "core/constitutive/elasticity.h"
 
-std::vector<float> volumeRatios(const ParticleSnapshot& s, int dim, const std::vector<MaterialModel>& models)
+namespace mpm::io {
+namespace {
+
+template <int D>
+Mat<D> toMat(const std::array<float, 9>& a)
+{
+    Mat<D> m;
+    for (int i = 0; i < D; ++i)
+        for (int j = 0; j < D; ++j) m(i, j) = a[i * 3 + j];
+    return m;
+}
+
+template <int D>
+double elasticEnergy(const ParticleSnapshot& s, const std::vector<MaterialParams>& materials)
+{
+    double sum = 0.0;
+    for (size_t i = 0; i < s.x.size(); ++i) {
+        const MaterialParams& mat = materials[s.material[i]];
+        const double volume0 = s.mass[i] / mat.density;
+        const Mat<D> fp = s.Fp.empty() ? Mat<D>::identity() : toMat<D>(s.Fp[i]);
+        sum += volume0 * elasticEnergyDensity(mat, toMat<D>(s.F[i]), fp, s.J[i]);
+    }
+    return sum;
+}
+
+} // namespace
+
+std::vector<float> volumeRatios(const ParticleSnapshot& s, int dim, const std::vector<MaterialParams>& materials)
 {
     std::vector<float> j(s.x.size(), 1.0f);
     if (s.F.size() != s.x.size()) return j;
     for (size_t i = 0; i < s.x.size(); ++i) {
         const int mat = s.material[i];
-        if (mat >= 0 && mat < static_cast<int>(models.size()) && models[mat] == MaterialModel::Water && !s.J.empty()) {
+        if (mat >= 0 && mat < static_cast<int>(materials.size()) && materials[mat].model == MaterialModel::Water &&
+            !s.J.empty()) {
             j[i] = s.J[i];
             continue;
         }
@@ -27,7 +55,7 @@ std::vector<float> volumeRatios(const ParticleSnapshot& s, int dim, const std::v
     return j;
 }
 
-Metrics computeMetrics(const ParticleSnapshot& s, const SimParams& params, const std::vector<MaterialModel>& models,
+Metrics computeMetrics(const ParticleSnapshot& s, const SimParams& params, const std::vector<MaterialParams>& materials,
                        double time, int64_t step)
 {
     Metrics m;
@@ -68,7 +96,7 @@ Metrics computeMetrics(const ParticleSnapshot& s, const SimParams& params, const
     }
 
     if (!s.F.empty()) {
-        std::vector<float> j = volumeRatios(s, params.dim, models);
+        std::vector<float> j = volumeRatios(s, params.dim, materials);
         m.jMin = inf;
         m.jMax = -inf;
         double sum = 0.0;
@@ -78,6 +106,13 @@ Metrics computeMetrics(const ParticleSnapshot& s, const SimParams& params, const
             sum += v;
         }
         m.jMean = sum / j.size();
+
+        bool energyBased = params.solver != SolverType::Pbmpm && s.J.size() == s.x.size();
+        for (int32_t id : s.material)
+            energyBased = energyBased && id >= 0 && id < static_cast<int>(materials.size()) &&
+                          hasElasticEnergy(materials[id].model);
+        if (energyBased)
+            m.elasticEnergy = params.dim == 2 ? elasticEnergy<2>(s, materials) : elasticEnergy<3>(s, materials);
     }
     return m;
 }
@@ -86,16 +121,19 @@ MetricsWriter::MetricsWriter(const std::string& path) : out_(path)
 {
     if (!out_) throw std::runtime_error("cannot write " + path);
     out_.precision(9);
-    out_ << "time,step,particles,kinetic_energy,potential_energy,total_energy,"
+    out_ << "time,step,particles,kinetic_energy,potential_energy,elastic_energy,total_energy,"
             "momentum_x,momentum_y,momentum_z,angular_momentum_x,angular_momentum_y,angular_momentum_z,"
             "com_x,com_y,com_z,min_x,min_y,min_z,max_x,max_y,max_z,j_min,j_mean,j_max,"
-            "interval_steps,wall_ms_per_step,gpu_ms_per_step,constraints_ms,p2g_ms,grid_ms,g2p_ms,integrate_ms\n";
+            "interval_steps,wall_ms_per_step,gpu_ms_per_step,material_ms,p2g_ms,grid_ms,g2p_ms,integrate_ms\n";
 }
 
 void MetricsWriter::write(const Metrics& m, const IntervalTiming& t)
 {
-    out_ << m.time << ',' << m.step << ',' << m.particles << ',' << m.kineticEnergy << ',' << m.potentialEnergy << ','
-         << m.kineticEnergy + m.potentialEnergy;
+    // Total energy includes the elastic energy where it is defined (empty column otherwise).
+    const bool hasElastic = !std::isnan(m.elasticEnergy);
+    out_ << m.time << ',' << m.step << ',' << m.particles << ',' << m.kineticEnergy << ',' << m.potentialEnergy << ',';
+    if (hasElastic) out_ << m.elasticEnergy;
+    out_ << ',' << m.kineticEnergy + m.potentialEnergy + (hasElastic ? m.elasticEnergy : 0.0);
     for (double v : m.momentum) out_ << ',' << v;
     for (double v : m.angularMomentum) out_ << ',' << v;
     for (double v : m.centerOfMass) out_ << ',' << v;
@@ -108,7 +146,7 @@ void MetricsWriter::write(const Metrics& m, const IntervalTiming& t)
     const double g = static_cast<double>(t.gpu.steps);
     out_ << ',' << t.steps << ',';
     if (n > 0) out_ << t.wallMs / n;
-    for (double v : {t.gpu.total(), t.gpu.constraints, t.gpu.p2g, t.gpu.grid, t.gpu.g2p, t.gpu.integrate}) {
+    for (double v : {t.gpu.total(), t.gpu.material, t.gpu.p2g, t.gpu.grid, t.gpu.g2p, t.gpu.integrate}) {
         out_ << ',';
         if (g > 0) out_ << v / g;
     }

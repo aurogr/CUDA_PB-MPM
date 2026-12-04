@@ -32,7 +32,7 @@ GRID = "#e6e6e6"
 SURFACE = "#ffffff"
 
 PHASES = [  # (csv column, label)
-    ("constraints_ms", "Constraints"),
+    ("material_ms", "Material"),  # constraint projection (PB) or stress evaluation (MLS)
     ("p2g_ms", "P2G"),
     ("grid_ms", "Grid update"),
     ("g2p_ms", "G2P"),
@@ -45,6 +45,9 @@ def load_run(path: Path) -> dict:
         rows = list(csv.DictReader(f))
     if not rows:
         raise SystemExit(f"{path}: metrics.csv is empty")
+    for r in rows:  # runs written before the material phase was renamed
+        if "material_ms" not in r and "constraints_ms" in r:
+            r["material_ms"] = r["constraints_ms"]
     manifest = {}
     if (path / "manifest.json").exists():
         manifest = json.loads((path / "manifest.json").read_text())

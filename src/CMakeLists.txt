@@ -1,10 +1,13 @@
 # --- Simulation core: math, state, solvers. No graphics dependencies. ---
 add_library(mpm_core STATIC
     core/device.cpp
-    core/pbmpm.cu
     core/sampling.cpp
     core/simulation.cpp
     core/simulationImpl.cu
+    core/solvers/gridTransfer.cu
+    core/solvers/profiler.cpp
+    core/solvers/mls/mls.cu
+    core/solvers/pbmpm/pbmpm.cu
 )
 add_library(mpm::core ALIAS mpm_core)
 
@@ -13,16 +16,25 @@ target_sources(mpm_core PUBLIC
     BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}
     FILES
         core/colliders.h
+        core/constitutive/elasticity.h
+        core/constitutive/hyperelastic.h
+        core/constitutive/kinematics.h
+        core/constitutive/plasticity.h
         core/cudaCheck.h
         core/device.h
         core/deviceBuffer.h
         core/interpolation.h
         core/math.h
         core/params.h
-        core/pbmpm.h
-        core/pbmpmMaterials.h
         core/sampling.h
         core/simulation.h
+        core/solvers/collision.h
+        core/solvers/gridTransfer.h
+        core/solvers/launch.h
+        core/solvers/mls/mls.h
+        core/solvers/pbmpm/constraints.h
+        core/solvers/pbmpm/pbmpm.h
+        core/solvers/solver.h
         core/state.h
 )
 

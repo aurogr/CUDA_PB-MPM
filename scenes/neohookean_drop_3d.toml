@@ -1,0 +1,35 @@
+name = "neohookean_drop_3d"
+description = "A Neo-Hookean ball thrown sideways onto the floor of a 2 m x 1 m x 1 m box (explicit MLS-MPM)."
+
+[simulation]
+dim = 3
+cells = [64, 32, 32]
+dx = 0.03125             # 1 / 32 m
+dt = 0.0005              # explicit: stable below about dx / c = 2.7 ms (c = 11.6 m/s)
+deterministic = true
+
+[solver]
+type = "mls"
+
+[output]
+end_time = 2.0
+metrics_interval = 0.005
+
+[[materials]]
+name = "rubber"
+model = "neo_hookean"
+density = 1000
+youngs_modulus = 1e5
+poisson_ratio = 0.3
+
+[walls]
+thickness = 0.0625       # 2 cells
+friction = 0.3
+
+[[bodies]]
+shape = "ball"
+material = "rubber"
+center = [0.5, 0.6, 0.5]
+radius = 0.15
+velocity = [1.5, 0.0, 0.3]
+seed = 1

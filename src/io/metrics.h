@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <fstream>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -19,6 +20,10 @@ struct Metrics {
     double kineticEnergy = 0.0;
     // -sum(m g . x): gravitational potential energy relative to the origin.
     double potentialEnergy = 0.0;
+    // sum(V0 * Psi): stored elastic energy of the models' energy densities. Only defined
+    // when the solver applies forces derived from those energies (not PB-MPM, whose
+    // constraints have no energy); NaN otherwise.
+    double elasticEnergy = std::numeric_limits<double>::quiet_NaN();
     std::array<double, 3> momentum{};
     // sum(m x cross v) about the origin (translational part only; the affine APIC term is
     // not included).
@@ -32,11 +37,12 @@ struct Metrics {
     double jMax = 0.0;
 };
 
-// Per-particle volume ratio J (see Metrics).
-std::vector<float> volumeRatios(const ParticleSnapshot& snapshot, int dim, const std::vector<MaterialModel>& models);
+// Per-particle volume ratio J (see Metrics). materials[i] describes material id i.
+std::vector<float> volumeRatios(const ParticleSnapshot& snapshot, int dim, const std::vector<MaterialParams>& materials);
 
+// Needs a snapshot with all fields for J and the elastic energy.
 Metrics computeMetrics(const ParticleSnapshot& snapshot, const SimParams& params,
-                       const std::vector<MaterialModel>& models, double time, int64_t step);
+                       const std::vector<MaterialParams>& materials, double time, int64_t step);
 
 // Timing for the interval since the previous metrics row.
 struct IntervalTiming {

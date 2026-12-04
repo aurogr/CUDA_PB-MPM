@@ -66,7 +66,9 @@ TEST_CASE("Metrics of a known particle set", "[metrics]")
     s.F = {{2, 0, 0, 0, 0.5f, 0, 0, 0, 0}, {1, 0, 0, 0, 1, 0, 0, 0, 0}};
     mpm::SimParams p;
     p.dim = 2;
-    auto m = mpm::io::computeMetrics(s, p, {mpm::MaterialModel::Elastic}, 0.5, 7);
+    mpm::MaterialParams elastic;
+    elastic.model = mpm::MaterialModel::Elastic;
+    auto m = mpm::io::computeMetrics(s, p, {elastic}, 0.5, 7);
 
     CHECK(m.particles == 2);
     CHECK_THAT(m.kineticEnergy, WithinAbs(0.5 * 1 * 1 + 0.5 * 2 * 4, 1e-9));

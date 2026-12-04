@@ -62,12 +62,13 @@ Scenes are TOML files in [scenes/](scenes/); [scenes/README.md](scenes/README.md
 Headless, for measurements:
 ```
 mpm_run scenes/elastic_drop_3d.toml -o runs/drop --set solver.iterations=12
+mpm_run scenes/neohookean_drop_3d.toml -o runs/drop_mls      # explicit MLS-MPM
 mpm_run scenes/legacy_2d.toml --end-time 1 --snapshot-interval 0.02 --deterministic
 ```
 Each run directory holds `manifest.json` (scene, overrides, git revision, GPU, CUDA versions,
 timings), `scene.toml` (the scene with overrides applied, so `mpm_run runs/drop/scene.toml`
-repeats the run), `metrics.csv` (energies, momenta, bounds, volume ratio J and GPU time per
-solver phase over time) and, with a snapshot interval, `snapshots/*.ply`.
+repeats the run), `metrics.csv` (kinetic, gravitational and elastic energy, momenta, bounds,
+volume ratio J and GPU time per solver phase over time) and, with a snapshot interval, `snapshots/*.ply`.
 
 `--deterministic` (or `simulation.deterministic = true`) makes runs bitwise reproducible at
 roughly 10% extra cost; without it, float atomics make repeated runs differ slightly.
@@ -84,9 +85,11 @@ legacy_viewer --dim 2 --set bodies.0.material=elastic --set emitters.0.enabled=t
 ```
 
 ## Source layout
-- `src/core/`: simulation library (`mpm_core`). Math, particle and grid state, colliders and the
-  PB-MPM solver, templated on the dimension and compiled for both 2D and 3D. `simulation.h` is
-  the dimension-agnostic entry point.
+- `src/core/`: simulation library (`mpm_core`), templated on the dimension and compiled for both
+  2D and 3D. `simulation.h` is the dimension-agnostic entry point.
+  - `constitutive/`: energies, stresses, plasticity; shared by all solvers.
+  - `solvers/`: the solver interface, the shared grid transfer, and one folder per solver
+    (`pbmpm/`, `mls/`). See [docs/SOLVERS.md](docs/SOLVERS.md).
 - `src/scene/`: scene files to simulations (`mpm_scene`).
 - `src/io/`: run outputs: metrics, PLY snapshots, build information (`mpm_io`).
 - `src/apps/mpm_run/`: headless runner.

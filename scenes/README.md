@@ -16,6 +16,21 @@ per dimension. Unknown keys are errors, so a typo never goes unnoticed.
 | `legacy_2d.toml`, `legacy_3d.toml` | The scenes the legacy 2D and 3D apps hard-coded (regression reference). |
 | `elastic_drop_2d.toml`, `elastic_drop_3d.toml` | An elastic ball thrown onto the floor: bounces, energy loss at contact. |
 | `elastic_ramp_3d.toml` | An elastic block sliding down a ramp tilted 25° (rotated collider, friction). |
+| `neohookean_drop_2d.toml`, `neohookean_drop_3d.toml` | The elastic drop with a Neo-Hookean ball under explicit MLS-MPM. |
+
+## Solvers and material models
+
+| Model | Parameters | `pbmpm` | `mls` |
+|---|---|---|---|
+| `water` | `bulk_modulus` (mls), `viscosity`, `relaxation` (pbmpm) | volume constraint | weakly compressible, Ψ = K/2 (J − 1)² |
+| `snow` | `youngs_modulus`, `poisson_ratio`, `crit_compression`, `crit_stretch`, `hardening` | corotated constraint | fixed corotated + Stomakhin plasticity |
+| `elastic` | `elasticity_ratio`, `relaxation` | shape/volume constraint blend | not available (no energy) |
+| `fixed_corotated` | `youngs_modulus`, `poisson_ratio` | not yet | hyperelastic |
+| `neo_hookean` | `youngs_modulus`, `poisson_ratio` | not yet | hyperelastic |
+
+Loading a scene that pairs a solver with a model it does not implement fails, naming the
+material. Explicit `mls` runs need `dt` below about `dx / c`, with c the fastest elastic wave
+speed, √((λ + 2μ) / ρ) (√(K / ρ) for water). Scenes above it load with a warning.
 
 ## Overrides
 
@@ -48,8 +63,8 @@ grid_mass_threshold = 0.0      # kg; 0 = 1e-5 of a cell full of water
 deterministic = false          # bitwise reproducible runs (fixed-point P2G, ~10% slower)
 
 [solver]
-type = "pbmpm"                 # the only solver so far
-iterations = 6
+type = "pbmpm"                 # pbmpm | mls (explicit MLS-MPM)
+iterations = 6                 # pbmpm: constraint iterations per step
 
 [output]                       # used by mpm_run
 end_time = 2.0                 # s
@@ -58,15 +73,18 @@ snapshot_interval = 0.0        # s between PLY snapshots; 0 = none
 
 [[materials]]                  # one table per material, referenced by name
 name = "rubber"
-model = "elastic"              # water | snow | elastic
+model = "elastic"              # water | snow | elastic | fixed_corotated | neo_hookean
 density = 1000                 # kg/m^3
-relaxation = 1.0               # PB-MPM constraint relaxation (all models)
-elasticity_ratio = 0.9         # elastic: shape (1) vs volume (0) preservation
-viscosity = 0.0                # water
-crit_compression = 0.025       # snow
+youngs_modulus = 1e5           # Pa: snow, fixed_corotated, neo_hookean
+poisson_ratio = 0.3            # snow, fixed_corotated, neo_hookean (2D: plane strain)
+bulk_modulus = 1e5             # Pa: water under mls
+crit_compression = 0.025       # snow: yield limits on the singular values of F
 crit_stretch = 0.025           # snow
 hardening = 10.0               # snow
-max_relaxation = 1.0           # snow: cap on relaxation * hardening
+relaxation = 1.0               # pbmpm: constraint relaxation (all models)
+elasticity_ratio = 0.9         # pbmpm elastic: shape (1) vs volume (0) preservation
+viscosity = 0.0                # pbmpm water
+max_relaxation = 1.0           # pbmpm snow: cap on relaxation * hardening
 
 [walls]                        # optional boxes lining the domain boundary
 thickness = 0.0625

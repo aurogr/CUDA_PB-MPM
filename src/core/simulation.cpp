@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <stdexcept>
+#include <string>
 
 namespace mpm {
 
@@ -13,6 +14,9 @@ Simulation::Simulation(const SimParams& params) : params_(params)
 int Simulation::addMaterial(const MaterialParams& material)
 {
     if (materials_.count >= kMaxMaterials) throw std::length_error("too many materials");
+    if (!solverSupports(params_.solver, material.model))
+        throw std::invalid_argument(std::string("solver '") + solverName(params_.solver) +
+                                    "' does not implement material model '" + modelName(material.model) + "'");
     materials_.entries[materials_.count] = material;
     return materials_.count++;
 }

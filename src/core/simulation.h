@@ -61,6 +61,7 @@ struct ParticleSnapshot {
     std::vector<Float3> x;
     std::vector<Float3> v;
     std::vector<std::array<float, 9>> F;
+    std::vector<std::array<float, 9>> Fp; // plastic deformation gradient (identity unless snow)
     std::vector<float> J;
     std::vector<float> mass;
     std::vector<int32_t> material;
@@ -68,15 +69,17 @@ struct ParticleSnapshot {
 
 enum class SnapshotFields { Kinematics, All };
 
-// GPU time per solver phase (ms), summed over the steps since the last reset.
+// GPU time per solver phase (ms), summed over the steps since the last reset. `material` is
+// the constraint projection of position-based solvers or the stress evaluation of
+// force-based ones.
 struct PhaseTimings {
-    double constraints = 0.0;
+    double material = 0.0;
     double p2g = 0.0;
     double grid = 0.0;
     double g2p = 0.0;
     double integrate = 0.0;
     int64_t steps = 0;
-    double total() const { return constraints + p2g + grid + g2p + integrate; }
+    double total() const { return material + p2g + grid + g2p + integrate; }
 };
 
 class Simulation {
@@ -93,6 +96,7 @@ public:
     void setDt(float dt) { params_.dt = dt; }
     void setSolverIterations(int iterations) { params_.solverIterations = iterations; }
 
+    // Throws std::invalid_argument if the solver does not implement the material's model.
     int addMaterial(const MaterialParams& material);
     int materialCount() const { return materials_.count; }
     MaterialParams& material(int index) { return materials_.entries[index]; }

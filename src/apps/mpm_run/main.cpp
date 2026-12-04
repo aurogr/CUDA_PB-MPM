@@ -108,6 +108,8 @@ int main(int argc, char** argv)
         return 2;
     }
     scene.sim.profile = !noProfile;
+    // Printed even with --quiet: a warning can invalidate the run.
+    for (const std::string& w : scene.warnings) std::cerr << "[mpm_run] warning: " << w << '\n';
 
     fs::path out = outDir.empty() ? fs::path("runs") / (scene.name + "_" + timestamp("%Y%m%d-%H%M%S")) : fs::path(outDir);
     fs::create_directories(out);
@@ -129,13 +131,14 @@ int main(int argc, char** argv)
           {"memory_mb", device.memoryBytes / (1024 * 1024)}}},
         {"simulation",
          {{"dim", sp.dim},
-          {"solver", scene.solver},
+          {"solver", mpm::solverName(sp.solver)},
           {"dt", floatForJson(sp.dt)},
           {"dx", floatForJson(sp.dx)},
           {"iterations", sp.solverIterations},
           {"deterministic", sp.deterministic},
           {"profile", sp.profile},
           {"end_time", scene.output.endTime}}},
+        {"warnings", scene.warnings},
         {"started", timestamp("%Y-%m-%dT%H:%M:%S")},
         {"status", "running"},
     };
@@ -148,8 +151,8 @@ int main(int argc, char** argv)
         std::cerr << "error: " << e.what() << '\n';
         return 2;
     }
-    std::vector<mpm::MaterialModel> models;
-    for (const auto& m : scene.materials) models.push_back(m.params.model);
+    std::vector<mpm::MaterialParams> materials;
+    for (const auto& m : scene.materials) materials.push_back(m.params);
 
     const double dt = sp.dt;
     const int64_t totalSteps = static_cast<int64_t>(std::llround(scene.output.endTime / dt));
@@ -168,12 +171,12 @@ int main(int argc, char** argv)
         if (!doMetrics && !doSnapshot) return;
         sim->download(snapshot, mpm::SnapshotFields::All);
         if (doMetrics)
-            metrics.write(mpm::io::computeMetrics(snapshot, sp, models, sim->time(), step), timing);
+            metrics.write(mpm::io::computeMetrics(snapshot, sp, materials, sim->time(), step), timing);
         if (doSnapshot) {
             std::ostringstream name;
             name << "frame_" << std::setw(6) << std::setfill('0') << step / snapshotEvery << ".ply";
             mpm::io::writePly((out / "snapshots" / name.str()).string(), snapshot,
-                              mpm::io::volumeRatios(snapshot, sp.dim, models));
+                              mpm::io::volumeRatios(snapshot, sp.dim, materials));
         }
     };
 

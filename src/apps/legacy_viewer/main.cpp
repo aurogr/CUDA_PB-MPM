@@ -181,7 +181,7 @@ int main(int argc, char* argv[])
         return -1;
     }
     const int width = 1080, height = 540;
-    const std::string title = "PB-MPM: " + scene.name;
+    const std::string title = std::string(mpm::solverName(scene.sim.solver)) + ": " + scene.name;
     GLFWwindow* window = glfwCreateWindow(width, height, title.c_str(), nullptr, nullptr);
     if (!window) {
         glfwTerminate();

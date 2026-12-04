@@ -2,17 +2,22 @@
 
 #include <toml++/toml.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <set>
 #include <sstream>
 
+#include "core/constitutive/hyperelastic.h"
 #include "core/sampling.h"
 
 namespace mpm::scene {
 namespace {
 
 constexpr float kDegToRad = 3.14159265358979f / 180.0f;
+// Fraction of a cell an elastic wave may cross per explicit step. Measured on
+// neohookean_drop_3d: stable up to 1.1 dx / c, blows up at 1.5 dx / c.
+constexpr float kExplicitCfl = 1.0f;
 
 [[noreturn]] void fail(const std::string& path, const std::string& message)
 {
@@ -219,7 +224,9 @@ MaterialModel parseModel(const std::string& s, const std::string& path)
     if (s == "water") return MaterialModel::Water;
     if (s == "snow") return MaterialModel::Snow;
     if (s == "elastic") return MaterialModel::Elastic;
-    fail(path, "unknown model '" + s + "' (expected water, snow or elastic)");
+    if (s == "fixed_corotated") return MaterialModel::FixedCorotated;
+    if (s == "neo_hookean") return MaterialModel::NeoHookean;
+    fail(path, "unknown model '" + s + "' (expected water, snow, elastic, fixed_corotated or neo_hookean)");
 }
 
 void parseSimulation(Reader& r, SimParams& sim)
@@ -245,8 +252,13 @@ void parseSimulation(Reader& r, SimParams& sim)
 
 void parseSolver(Reader& r, SceneDesc& scene)
 {
-    scene.solver = r.string("type", "pbmpm");
-    if (scene.solver != "pbmpm") fail(r.where("type"), "unsupported solver '" + scene.solver + "' (available: pbmpm)");
+    const std::string type = r.string("type", "pbmpm");
+    if (type == "pbmpm")
+        scene.sim.solver = SolverType::Pbmpm;
+    else if (type == "mls")
+        scene.sim.solver = SolverType::Mls;
+    else
+        fail(r.where("type"), "unknown solver '" + type + "' (expected pbmpm or mls)");
     scene.sim.solverIterations = static_cast<int>(r.integer("iterations", 4));
     if (scene.sim.solverIterations <= 0) fail(r.where("iterations"), "must be positive");
     r.finish();
@@ -269,6 +281,9 @@ MaterialSpec parseMaterial(Reader& r)
     MaterialParams& p = m.params;
     p.model = parseModel(r.string("model"), r.where("model"));
     p.density = static_cast<float>(r.number("density", p.density));
+    p.youngsModulus = static_cast<float>(r.number("youngs_modulus", p.youngsModulus));
+    p.poissonRatio = static_cast<float>(r.number("poisson_ratio", p.poissonRatio));
+    p.bulkModulus = static_cast<float>(r.number("bulk_modulus", p.bulkModulus));
     p.relaxation = static_cast<float>(r.number("relaxation", p.relaxation));
     p.viscosity = static_cast<float>(r.number("viscosity", p.viscosity));
     p.critCompression = static_cast<float>(r.number("crit_compression", p.critCompression));
@@ -277,6 +292,9 @@ MaterialSpec parseMaterial(Reader& r)
     p.maxRelaxation = static_cast<float>(r.number("max_relaxation", p.maxRelaxation));
     p.elasticityRatio = static_cast<float>(r.number("elasticity_ratio", p.elasticityRatio));
     if (p.density <= 0.0f) fail(r.where("density"), "must be positive");
+    if (p.youngsModulus <= 0.0f) fail(r.where("youngs_modulus"), "must be positive");
+    if (p.poissonRatio <= -1.0f || p.poissonRatio >= 0.5f) fail(r.where("poisson_ratio"), "must be in (-1, 0.5)");
+    if (p.bulkModulus <= 0.0f) fail(r.where("bulk_modulus"), "must be positive");
     r.finish();
     return m;
 }
@@ -432,6 +450,27 @@ SceneDesc parseScene(std::string_view text, const std::vector<std::string>& over
     std::set<std::string> names;
     for (const MaterialSpec& m : scene.materials)
         if (!names.insert(m.name).second) fail("materials", "duplicate name '" + m.name + "'");
+    for (size_t i = 0; i < scene.materials.size(); ++i) {
+        const MaterialModel model = scene.materials[i].params.model;
+        if (!solverSupports(scene.sim.solver, model))
+            fail("materials[" + std::to_string(i) + "].model",
+                 std::string("solver '") + solverName(scene.sim.solver) + "' does not implement '" + modelName(model) +
+                     "'" + (model == MaterialModel::Elastic ? " (the PB-MPM constraint blend; use fixed_corotated or neo_hookean)"
+                                                            : ""));
+    }
+    if (scene.sim.solver == SolverType::Mls) {
+        // Explicit integration is stable only while elastic waves cross less than about
+        // a cell per step.
+        float speed = 0.0f;
+        for (const MaterialSpec& m : scene.materials) speed = std::max(speed, elasticWaveSpeed(m.params));
+        const float limit = kExplicitCfl * scene.sim.dx / speed;
+        if (scene.sim.dt > limit) {
+            std::ostringstream w;
+            w << "simulation.dt = " << scene.sim.dt << " s is above the explicit stability limit dx / c = " << limit
+              << " s (fastest elastic wave c = " << speed << " m/s); the run will likely blow up";
+            scene.warnings.push_back(w.str());
+        }
+    }
     for (size_t i = 0; i < scene.bodies.size(); ++i)
         if (!names.count(scene.bodies[i].material))
             fail("bodies[" + std::to_string(i) + "].material", "unknown material '" + scene.bodies[i].material + "'");
