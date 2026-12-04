@@ -1,0 +1,42 @@
+name = "elastic_ramp_3d"
+description = "An elastic block sliding down a ramp tilted 25 degrees about z, with friction."
+
+[simulation]
+dim = 3
+cells = [64, 32, 32]
+dx = 0.03125             # 1 / 32 m
+dt = 0.001
+deterministic = true
+
+[solver]
+type = "pbmpm"
+iterations = 6
+
+[output]
+end_time = 2.0
+metrics_interval = 0.005
+
+[[materials]]
+name = "rubber"
+model = "elastic"
+density = 1000
+relaxation = 1.0
+elasticity_ratio = 0.9
+
+[walls]
+thickness = 0.0625
+friction = 0.3
+
+[[colliders]]
+shape = "box"
+center = [0.8, 0.3, 0.5]
+half_extents = [0.7, 0.04, 0.4]
+rotation = [0.0, 0.0, -25.0]   # degrees; slopes down towards +x
+friction = 0.2
+
+[[bodies]]
+shape = "box"
+material = "rubber"
+center = [0.35, 0.72, 0.5]
+half_extents = [0.1, 0.1, 0.1]
+seed = 1

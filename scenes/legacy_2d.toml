@@ -1,0 +1,73 @@
+# The scene the legacy 2D app (tag legacy-2d) hard-coded, in SI units.
+# The legacy code scaled gravity by the grid height, i.e. a 1 m tall domain: dx = 1 / 50.
+name = "legacy_2d"
+description = "Legacy 2D PB-MPM scene: a ball of material falling between two sphere obstacles."
+
+[simulation]
+dim = 2
+cells = [100, 50]
+dx = 0.02
+dt = 0.001
+gravity = [0.0, -9.81]
+max_particles = 30000
+
+[solver]
+type = "pbmpm"
+iterations = 4
+
+[output]
+end_time = 2.0
+metrics_interval = 0.01
+
+[[materials]]
+name = "water"
+model = "water"
+relaxation = 0.9
+
+[[materials]]
+name = "snow"
+model = "snow"
+relaxation = 0.9
+max_relaxation = 1.0
+
+[[materials]]
+name = "elastic"
+model = "elastic"
+relaxation = 0.9
+
+[walls]
+thickness = 0.04
+friction = 0.2
+
+[[colliders]]
+shape = "sphere"
+center = [0.4, 0.7]
+radius = 0.08
+friction = 0.3
+
+[[colliders]]
+shape = "sphere"
+center = [1.6, 0.3]
+radius = 0.16
+friction = 0.3
+
+[[bodies]]
+shape = "ball"
+material = "water"
+center = [1.0, 0.5]
+radius = 0.4
+particles_per_cell = 2
+jitter = 0.35
+seed = 1337
+
+# Jet entering from the left wall; enable with --set emitters.0.enabled=true
+[[emitters]]
+material = "water"
+origin = [0.03, 0.9]
+direction = [1.0, 0.0]
+speed = 2.0
+radius = 0.04
+particles_per_cell = 2
+jitter = 0.1
+seed = 4242
+enabled = false

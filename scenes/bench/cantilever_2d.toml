@@ -1,0 +1,44 @@
+name = "cantilever_2d"
+description = "A Neo-Hookean beam clamped at one end, released under gravity. Its tip oscillates about the static deflection of Euler-Bernoulli beam theory (free length 0.65 m, 0.1 m thick, plane strain)."
+
+[simulation]
+dim = 2
+domain = [1.0, 0.5]
+dx = 0.0078125           # 1 / 128 m: 12.8 cells across the beam
+dt = 0.001               # cap; MLS takes explicit_cfl * dx / c
+explicit_cfl = 0.5
+
+[solver]
+type = "mls"
+iterations = 8           # pbmpm variants
+
+[output]
+end_time = 1.5
+metrics_interval = 0.002
+
+[[materials]]
+name = "beam"
+model = "neo_hookean"
+density = 1000
+youngs_modulus = 1e7
+poisson_ratio = 0.3
+
+# The clamp: grid nodes inside are held still. Its face is the grid line x = 0.25 m.
+[[colliders]]
+shape = "box"
+center = [0.125, 0.4]
+half_extents = [0.125, 0.1]
+sticky = true
+
+[[bodies]]
+shape = "box"
+material = "beam"
+center = [0.5, 0.4]
+half_extents = [0.4, 0.05]  # x from 0.1 to 0.9: 0.15 m clamped, 0.65 m free
+particles_per_cell = 2
+jitter = 0.0
+
+[[probes]]
+name = "tip"
+center = [0.88, 0.4]
+radius = 0.03
